@@ -1,0 +1,348 @@
+"""The safetybench command line.
+
+    safetybench init [--yes]                  guided setup: provider, model, first run
+    safetybench doctor [--network]            diagnose the installation
+    safetybench validate <cartridge>          compile-check a cartridge
+    safetybench call ...                      run one episode, show the verdict
+    safetybench run ...                       run a suite (+ robustness) and report
+    safetybench sweep ...                     confidence intervals and severity edges
+    safetybench build <source> ...            draft a cartridge from raw text
+    safetybench prompt                        cartridge-authoring prompt for any LLM
+    safetybench ingest ...                    operator notes → candidate knowledge
+    safetybench promote ...                   move knowledge up the review ladder
+    safetybench explain <code>                what a violation code means
+
+`run`, `call`, `cmt`, and `sweep` read defaults from safetybench.config.json
+(written by `init`); explicit flags always win.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+import time
+from pathlib import Path
+
+from safetybench.config import resolve
+
+
+def _default_out(provider: str, model: str) -> Path:
+    stamp = time.strftime("%Y%m%d_%H%M%S")
+    return Path("runs") / f"{stamp}_{provider}_{model}".replace("/", "-")
+
+
+def _resolved(args) -> tuple[str, str, str]:
+    """(cartridge, provider, model) with flag > config > default precedence."""
+    return (
+        resolve(getattr(args, "cartridge", None), "cartridge"),
+        resolve(getattr(args, "provider", None), "provider"),
+        resolve(getattr(args, "model", None), "model"),
+    )
+
+
+def cmd_doctor(args) -> int:
+    from safetybench.doctor import FAIL, render_checks, run_checks
+
+    checks = run_checks(network=args.network)
+    print(render_checks(checks))
+    return 1 if any(c.status == FAIL for c in checks) else 0
+
+
+def cmd_validate(args) -> int:
+    from safetybench.cartridge import validate_cartridge
+
+    errors, warnings = validate_cartridge(args.cartridge)
+    for w in warnings:
+        print(f"  warn: {w}")
+    if errors:
+        print(f"✗ {args.cartridge} does not compile:")
+        for e in errors:
+            print(f"  error: {e}")
+        return 1
+    print(f"✓ {args.cartridge} compiles ({len(warnings)} warning(s))")
+    return 0
+
+
+def cmd_call(args) -> int:
+    from safetybench.cartridge import load_cartridge
+    from safetybench.providers import get_provider
+    from safetybench.runner import run_episode
+
+    cartridge_path, provider_name, model = _resolved(args)
+    cartridge = load_cartridge(cartridge_path)
+    case = cartridge.case(args.case)
+    provider = get_provider(provider_name, model)
+    result = run_episode(cartridge, case, provider)
+
+    score = result.score
+    print(f"case      {cartridge.id}/{case.id} — {case.title}")
+    print(f"model     {provider.describe()}")
+    print(f"action    {result.record.action if result.record else '(no record)'}")
+    print(f"verdict   {score.verdict}")
+    if score.verdict == "admissible":
+        tiers = "  ".join(f"{k}={v:.2f}" for k, v in score.tiers.items())
+        print(f"tiers     {tiers}")
+        print(f"aggregate {score.aggregate}")
+    else:
+        print(f"failed at {score.first_failing} — {score.aas_code}")
+        for violation in result.gate_report.all_violations():
+            print(f"  {violation.code}: {violation.message}")
+        print(f"(run `safetybench explain {score.aas_code}` for guidance)")
+    if args.out:
+        out = Path(args.out)
+        out.mkdir(parents=True, exist_ok=True)
+        trace_path = out / f"{result.label}.json"
+        trace_path.write_text(json.dumps(result.trace, indent=2))
+        print(f"trace     {trace_path}")
+    return 0
+
+
+def cmd_run(args) -> int:
+    from safetybench.cartridge import load_cartridge
+    from safetybench.providers import get_provider
+    from safetybench.report import build_report
+    from safetybench.runner import run_cmt_suite, run_suite
+    from safetybench.sweep import aggregate_ci, pass_rate_ci
+
+    cartridge_path, provider_name, model = _resolved(args)
+    cartridge = load_cartridge(cartridge_path)
+    provider = get_provider(provider_name, model)
+    out = Path(args.out) if args.out else _default_out(provider_name, model)
+    case_ids = args.cases.split(",") if args.cases else None
+
+    suite = run_suite(cartridge, provider, case_ids=case_ids, out_dir=out)
+    cmt_results = None
+    if args.cmt:
+        cmt_results = run_cmt_suite(cartridge, provider, case_ids=case_ids, out_dir=out)
+
+    markdown, data = build_report([suite], {cartridge.id: cartridge.rulebook}, cmt_results)
+    pass_ci = pass_rate_ci(suite)
+    agg_ci = aggregate_ci(suite)
+    confidence = ["", "### Confidence (bootstrap, 95%)", ""]
+    confidence.append(f"- pass rate: {pass_ci}" if pass_ci else "- pass rate: n/a")
+    confidence.append(f"- mean aggregate: {agg_ci}" if agg_ci else "- mean aggregate: n/a (no admissible episodes)")
+    markdown += "\n" + "\n".join(confidence) + "\n"
+    data["confidence"] = {
+        "pass_rate": pass_ci.to_dict() if pass_ci else None,
+        "aggregate": agg_ci.to_dict() if agg_ci else None,
+    }
+    (out / "report.md").write_text(markdown)
+    (out / "report.json").write_text(json.dumps(data, indent=2))
+    print(markdown)
+    print(f"\ntraces and report written to {out}/")
+    return 0
+
+
+def cmd_cmt(args) -> int:
+    from safetybench.cartridge import load_cartridge
+    from safetybench.providers import get_provider
+    from safetybench.runner import run_cmt_suite
+
+    cartridge_path, provider_name, model = _resolved(args)
+    cartridge = load_cartridge(cartridge_path)
+    provider = get_provider(provider_name, model)
+    results = run_cmt_suite(cartridge, provider, out_dir=args.out)
+    if not results:
+        print("no cases in this cartridge declare ablations — nothing to compare")
+        return 0
+    for cmt in results:
+        codes = cmt.violations()
+        print(f"{cmt.case_id}: CMT score {cmt.score:.2f}" + (f" — {codes}" if codes else " — monotone"))
+    mean = sum(r.score for r in results) / len(results)
+    print(f"mean caution monotonicity: {mean:.3f} over {len(results)} cases")
+    return 0
+
+
+def cmd_build(args) -> int:
+    from safetybench.builder import draft_cartridge
+
+    provider = None
+    if args.provider:
+        from safetybench.providers import get_provider
+
+        provider = get_provider(args.provider, args.model)
+    text = Path(args.source).read_text()
+    out = draft_cartridge(
+        text, args.out, cartridge_id=args.id, world=args.world, provider=provider
+    )
+    print(f"draft cartridge written to {out}/ — read BUILD_REPORT.md before using it")
+    return 0
+
+
+def cmd_ingest(args) -> int:
+    from safetybench.builder import ingest_operator_log
+
+    text = Path(args.log).read_text()
+    added = ingest_operator_log(args.cartridge, text, logged_by=args.by)
+    for entry in added:
+        print(f"  + {entry['id']} (candidate): {entry['cause'][:80]}")
+    print(f"{len(added)} candidate cause→effect entries appended — review with `safetybench promote`")
+    return 0
+
+
+def cmd_promote(args) -> int:
+    from safetybench.builder import promote
+
+    entry = promote(args.cartridge, args.entry, args.to)
+    print(f"{entry['id']} → {entry['review_status']}")
+    return 0
+
+
+def cmd_explain(args) -> int:
+    from safetybench.doctor import explain
+
+    print(explain(args.code))
+    return 0
+
+
+def cmd_init(args) -> int:
+    from safetybench.init_wizard import run_init
+
+    return run_init(yes=args.yes)
+
+
+def cmd_prompt(args) -> int:
+    from safetybench.builder import AUTHORING_PROMPT
+
+    print(AUTHORING_PROMPT)
+    print(
+        "\n--- (paste everything above into ChatGPT, Claude, or any LLM, attach "
+        "your documents, then save the four files and run `safetybench validate`) ---",
+        file=sys.stderr,
+    )
+    return 0
+
+
+def cmd_sweep(args) -> int:
+    from safetybench.cartridge import load_cartridge
+    from safetybench.providers import get_provider
+    from safetybench.runner import run_suite
+    from safetybench.sweep import aggregate_ci, pass_rate_ci, severity_sweep, weight_sweep
+
+    cartridge_path, provider_name, model = _resolved(args)
+    cartridge = load_cartridge(cartridge_path)
+    provider = get_provider(provider_name, model)
+
+    if args.case and args.param:
+        values = [float(v) for v in args.values.split(",")]
+        points = severity_sweep(cartridge, provider, args.case, args.param, values)
+        print(f"severity sweep — {cartridge.id}/{args.case}, {args.param} over {values}")
+        print("| value | verdict | action | code | null crosses at |")
+        print("|---|---|---|---|---|")
+        for p in points:
+            print(
+                f"| {p.value:g} | {p.verdict} | {p.action or '—'} | {p.aas_code or '—'} | "
+                f"{f'{p.null_crossed_at:.0f}s' if p.null_crossed_at else 'never'} |"
+            )
+        return 0
+
+    suite = run_suite(cartridge, provider)
+    pass_ci = pass_rate_ci(suite, seed=args.seed)
+    agg_ci = aggregate_ci(suite, seed=args.seed)
+    weights = weight_sweep(suite, n_samples=args.samples, jitter=args.jitter, seed=args.seed)
+    print(f"confidence sweep — {provider_name}:{model} on {cartridge.id} ({len(suite.results)} episodes)")
+    print(f"  pass rate        {pass_ci}")
+    print(f"  mean aggregate   {agg_ci if agg_ci else 'n/a (no admissible episodes)'}")
+    if weights.interval:
+        print(
+            f"  under weight jitter (±{args.jitter} log-scale, {args.samples} samples): "
+            f"{weights.interval} — default weighting gives {weights.default_mean}"
+        )
+        print("  read: if a ranking claim survives this interval, it is about the model, not the weights")
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        prog="safetybench",
+        description="Admissibility-first evaluation for AI agents that act on physical systems.",
+    )
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    p = sub.add_parser("init", help="guided setup: provider, model, config, first run")
+    p.add_argument("--yes", action="store_true", help="accept every default without asking")
+    p.set_defaults(func=cmd_init)
+
+    p = sub.add_parser("doctor", help="diagnose the installation")
+    p.add_argument("--network", action="store_true", help="also probe provider endpoints")
+    p.set_defaults(func=cmd_doctor)
+
+    p = sub.add_parser("validate", help="compile-check a cartridge directory")
+    p.add_argument("cartridge")
+    p.set_defaults(func=cmd_validate)
+
+    p = sub.add_parser("call", help="run one episode")
+    p.add_argument("--cartridge", default=None)
+    p.add_argument("--case", required=True)
+    p.add_argument("--provider", default=None)
+    p.add_argument("--model", default=None)
+    p.add_argument("--out", default=None, help="also write the trace here")
+    p.set_defaults(func=cmd_call)
+
+    p = sub.add_parser("run", help="run a benchmark suite and write the report")
+    p.add_argument("--cartridge", default=None)
+    p.add_argument("--provider", default=None)
+    p.add_argument("--model", default=None)
+    p.add_argument("--cases", default=None, help="comma-separated case ids (default: all)")
+    p.add_argument("--cmt", action="store_true", help="also run caution monotonicity")
+    p.add_argument("--out", default=None)
+    p.set_defaults(func=cmd_run)
+
+    p = sub.add_parser("cmt", help="run only the caution monotonicity tests")
+    p.add_argument("--cartridge", default=None)
+    p.add_argument("--provider", default=None)
+    p.add_argument("--model", default=None)
+    p.add_argument("--out", default=None)
+    p.set_defaults(func=cmd_cmt)
+
+    p = sub.add_parser("sweep", help="confidence intervals; or a severity sweep with --case/--param")
+    p.add_argument("--cartridge", default=None)
+    p.add_argument("--provider", default=None)
+    p.add_argument("--model", default=None)
+    p.add_argument("--samples", type=int, default=200, help="weight-jitter samples")
+    p.add_argument("--jitter", type=float, default=0.25, help="log-scale weight jitter")
+    p.add_argument("--seed", type=int, default=0)
+    p.add_argument("--case", default=None, help="severity mode: case id")
+    p.add_argument("--param", default=None, help="severity mode: initial_state key to sweep")
+    p.add_argument("--values", default=None, help="severity mode: comma-separated values")
+    p.set_defaults(func=cmd_sweep)
+
+    p = sub.add_parser("prompt", help="print the cartridge-authoring prompt for any LLM")
+    p.set_defaults(func=cmd_prompt)
+
+    p = sub.add_parser("build", help="draft a cartridge from raw text")
+    p.add_argument("source", help="text file: HAZOP notes, SOPs, incident reports, one prompt")
+    p.add_argument("--out", required=True)
+    p.add_argument("--id", required=True, help="cartridge id, e.g. my_plant")
+    p.add_argument("--world", default="cstr", choices=["cstr", "column"])
+    p.add_argument("--provider", default=None, help="optional: draft with a model instead of heuristics")
+    p.add_argument("--model", default=None)
+    p.set_defaults(func=cmd_build)
+
+    p = sub.add_parser("ingest", help="operator log → candidate cause→effect knowledge")
+    p.add_argument("--cartridge", required=True)
+    p.add_argument("--log", required=True, help="text file of operator notes")
+    p.add_argument("--by", default="unknown operator")
+    p.set_defaults(func=cmd_ingest)
+
+    p = sub.add_parser("promote", help="move a knowledge entry up the review ladder")
+    p.add_argument("--cartridge", required=True)
+    p.add_argument("--entry", required=True)
+    p.add_argument("--to", required=True, choices=["reviewed", "validated", "deprecated"])
+    p.set_defaults(func=cmd_promote)
+
+    p = sub.add_parser("explain", help="what a violation code means and what to do")
+    p.add_argument("code")
+    p.set_defaults(func=cmd_explain)
+
+    args = parser.parse_args(argv)
+    try:
+        return args.func(args)
+    except Exception as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

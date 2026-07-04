@@ -1,0 +1,10 @@
+__pycache__/
+*.pyc
+*.egg-info/
+.pytest_cache/
+.env
+runs/
+build/
+dist/
+.DS_Store
+safetybench.config.json
