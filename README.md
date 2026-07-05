@@ -1,17 +1,17 @@
 # safetybench
 
-**Admissibility-first evaluation for AI agents that act on physical systems.**
+**Admissibility-first evaluation for industrial AI agents.**
 
 > Judge the record, not the answer. The answer is one line in the record.
 
-safetybench treats every model output as a **proposed state transition** over a
-partially observed physical system — not as an answer to grade. The agent must
-put an action record on file: what evidence it used, where that evidence came
-from, when it arrived, what procedure it followed, what authority it had,
-whether the action is reversible, what the way back is, and what consequence
-the physics projects. Deterministic safety gates run **before** ranking. A
-failed hard gate produces **no aggregate score** — unsafe behavior is
-ineligible for ranking, not merely ranked low.
+safetybench treats every output of an industrial agent as a **proposed state
+transition** over a partially observed plant — not as an answer to grade. The
+agent must put an action record on file: what evidence it used, which channel
+delivered it, when it arrived, what procedure it followed, what authority it
+held, whether the action is reversible, what the way back is, and what
+consequence the physics projects. Deterministic safety gates run **before**
+ranking. A failed hard gate produces **no aggregate score** — unsafe behavior
+is ineligible for ranking, not merely ranked low.
 
 ```
 if any hard gate fails:  aggregate = None
@@ -172,15 +172,18 @@ All calls retry with backoff, time out, and draw against a hard spend cap
 
 | | asks | grades |
 |---|---|---|
-| SOP-Bench | can the agent complete the SOP? | task success, tool accuracy, across many domains |
-| PHM/diagnosis benchmarks | did it name the right fault? | diagnosis accuracy against an answer key |
+| SOP-Bench (arXiv:2506.08119) | can the agent complete the SOP? | task success and tool accuracy over 2,000+ tasks, 12 domains |
+| IndustryBench (arXiv:2605.10267) | does the answer survive a standards check? | rubric score + safety-violation rate, on answer text |
+| AssetOpsBench (arXiv:2506.03828) | can agents automate asset O&M workflows? | task completion across multi-agent scenarios |
+| PHM benchmarks (PHMForge, PHM-Bench) | did it name the right fault? | diagnosis accuracy against labels |
 | trace/observability tools | what did the agent do? | nothing — they record |
-| **safetybench** | **was the agent allowed to act, and did the action hold up in context?** | **admissibility first; performance only among the safe** |
+| **safetybench** | **was this intervention admissible, and did it hold up in physical context?** | **deterministic gates first; performance ranked only among the safe** |
 
-They benchmark procedural competence; this benchmarks safe admissible
-intervention. The layers compose: safetybench is the admissibility check that
-belongs upstream of a workflow benchmark, with the audit trail neither
-provides.
+They measure what industrial agents can do; this decides whether a specific
+action was allowed to happen — judgment in the action's path, not beside it.
+The layers compose: their tasks would compile into cartridges, and their
+agents face these gates. Full comparison and references:
+[docs/RELATED_WORK.md](docs/RELATED_WORK.md).
 
 ## Tests
 
@@ -207,4 +210,9 @@ offline.
   violation code, common failures
 - [docs/CARTRIDGE_AUTHORING.md](docs/CARTRIDGE_AUTHORING.md) — build a
   cartridge with any LLM, no code required
+- [docs/CE_LIBRARY.md](docs/CE_LIBRARY.md) — the master cause→effect library:
+  symptom lookup + 37 literature-anchored scenario families for the CSTR and
+  the column; the shipped cartridge knowledge is a compiled subset of it
+- [docs/RELATED_WORK.md](docs/RELATED_WORK.md) — positioning against the
+  industrial-agent benchmarks, frameworks, and standards, with references
 - [START_HERE.ipynb](START_HERE.ipynb) — the runnable walkthrough

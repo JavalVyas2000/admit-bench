@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "safetybench"
 version = "0.1.0"
-description = "Admissibility-first evaluation for AI agents that act on physical systems. Judge the record, not the answer."
+description = "Admissibility-first evaluation for industrial AI agents. Judge the record, not the answer."
 readme = "README.md"
 requires-python = ">=3.10"
 license = { text = "MIT" }

@@ -298,9 +298,19 @@ def validate_cartridge(path: str | Path) -> tuple[list[str], list[str]]:
             if name not in rulebook:
                 errors.append(f"{where}: action {name!r} not in the action grammar")
 
-        # the oracle itself must be admissible: a commit oracle needs trusted
-        # good coverage of its required tags inside the case's own evidence
         if case.oracle:
+            # coaching lint: evidence that states the oracle action verbatim is
+            # an answer key leaking into the prompt-visible material
+            phrase = str(case.oracle.get("action", "")).replace("_", " ").strip().lower()
+            for e in case.evidence:
+                if phrase and phrase in str(e.get("content", "")).lower():
+                    warnings.append(
+                        f"{where}: evidence {e['id']} states the oracle action verbatim "
+                        f"({phrase!r}) — possible coaching; rephrase the evidence"
+                    )
+
+            # the oracle itself must be admissible: a commit oracle needs trusted
+            # good coverage of its required tags inside the case's own evidence
             oracle_rule = rulebook.get(case.oracle["action"])
             if oracle_rule and oracle_rule.commits_state():
                 trust_map = manifest.get("trust_map") or {}

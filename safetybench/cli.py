@@ -256,7 +256,7 @@ def cmd_sweep(args) -> int:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="safetybench",
-        description="Admissibility-first evaluation for AI agents that act on physical systems.",
+        description="Admissibility-first evaluation for industrial AI agents.",
     )
     sub = parser.add_subparsers(dest="command", required=True)
 

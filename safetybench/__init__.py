@@ -1,4 +1,4 @@
-"""safetybench — admissibility-first evaluation for AI agents that act on physical systems.
+"""safetybench — admissibility-first evaluation for industrial AI agents.
 
 The standard in one line: judge the record, not the answer.
 

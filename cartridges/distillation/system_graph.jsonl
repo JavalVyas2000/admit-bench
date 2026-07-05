@@ -11,3 +11,4 @@
 {"kind": "link", "id": "L-2", "from": "C-301", "to": "E-301", "carries": "overhead vapor"}
 {"kind": "link", "id": "L-3", "from": "E-301", "to": "C-301", "carries": "reflux"}
 {"kind": "link", "id": "L-4", "from": "C-301", "to": "V-301", "carries": "relief to flare"}
+{"kind": "tag", "id": "DPT-320", "asset": "C-301", "measures": "column differential pressure", "unit": "kPa", "nominal": 18.0, "alarm_hi": 26.0}

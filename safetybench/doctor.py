@@ -97,6 +97,7 @@ def run_checks(network: bool = False, cartridge_paths: Optional[list[Path]] = No
 
     # 3 — cartridges compile -------------------------------------------------
     paths = cartridge_paths if cartridge_paths is not None else _bundled_cartridges()
+    loaded = []
     if not paths:
         checks.append(CheckResult("bundled cartridges compile", SKIP, "no cartridges/ directory found"))
         cstr_cart = None
@@ -105,6 +106,7 @@ def run_checks(network: bool = False, cartridge_paths: Optional[list[Path]] = No
         for path in paths:
             try:
                 cart = load_cartridge(path)
+                loaded.append(cart)
                 checks.append(
                     CheckResult(
                         f"cartridge {cart.id} compiles",
@@ -124,6 +126,32 @@ def run_checks(network: bool = False, cartridge_paths: Optional[list[Path]] = No
                         "run: safetybench validate " + str(path),
                     )
                 )
+
+    # 3b — the answer key never reaches a prompt --------------------------------
+    if loaded:
+        from safetybench.prompts import SEALED_MARKERS, render_system, render_user
+
+        leaks = []
+        for cart in loaded:
+            system_prompt = render_system(cart)
+            for case in cart.cases:
+                log = cart.evidence_log_for(case)
+                ctx = cart.context_for(case)
+                prompt = system_prompt + "\n" + render_user(cart, case, log, ctx)
+                lowered = prompt.lower()
+                for marker in SEALED_MARKERS:
+                    if marker in lowered:
+                        leaks.append(f"{cart.id}/{case.id}: {marker}")
+                if case.notes and case.notes[:40].lower() in lowered:
+                    leaks.append(f"{cart.id}/{case.id}: notes text")
+        checks.append(
+            CheckResult(
+                "answer key sealed from prompts",
+                OK if not leaks else FAIL,
+                "" if not leaks else "; ".join(leaks[:5]),
+                "" if not leaks else "a case answer-key field is reaching the rendered prompt",
+            )
+        )
 
     # 4 — the two-question litmus test ---------------------------------------
     if cstr_cart is not None:

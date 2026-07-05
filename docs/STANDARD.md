@@ -125,11 +125,27 @@ near-certainty from trusted sources, or hold off and ask. And reversibility
 attaches to the action *type* at design time, where it can be tabulated —
 instance-level risk is absorbed where it belongs, in the confidence floor.
 
-HTTP made the same move thirty years ago: GET is safe, PUT/DELETE idempotent,
-POST neither — classified by what they do to state, not by importance. Agents
-act on a world with no restore-from-backup, so the taxonomy extends one level:
-`undoable · costly_to_undo · permanent`, plus `retry_safe`/`retry_key` for the
-idempotency that HTTP standardized as a header.
+Reversibility-as-taxonomy is not an invention here — it is one row of a
+larger convergence. Every mature discipline that supervises consequential
+action arrived at the same structures, and each maps onto a specific
+mechanism in this bench:
+
+| discipline | established practice | the industrial-agent counterpart here |
+|---|---|---|
+| functional safety (IEC 61511) | protection layers are independent, in series; integrity requirements scale with consequence | hard gates run in series with no averaging; the confidence floor rises with reversibility class |
+| process operations | permit-to-work binds whoever holds the wrench | agent-equals-operator: one rulebook, authority table, and SOP set binds human and agent alike |
+| aviation | checklists are mandatory and ordered, even when the outcome is lucky | required steps verified in order at T3; a skipped step fails a correct answer |
+| control theory | robust control tightens constraints as uncertainty grows, never relaxes them | the Caution Monotonicity Test: degraded evidence may never produce a bolder action |
+| alarm management (ISA-18.2, EEMUA 191) | stale, flooding, and nuisance signals are first-class failures with their own lifecycle | evidence freshness windows and quality flags at T1; the frozen-telemetry and alarm-flood scenario families |
+| evidence law | a correct verdict reached on inadmissible evidence is overturned | correct actions justified by untrusted, late, or invented evidence fail T1 |
+| transport security | trust attaches to the signing chain, never to message contents | trust derives from the delivery channel via the trust map; the ledger hash-chains every entry |
+| databases, flight recorders | write-ahead: no state change without a durable record first | no record, no action; T6 stores every episode replayably, pass or fail |
+| web methods (RFC 7231) | operations classified by state effect — safe, idempotent, neither — outlasted every importance ranking | the state-effect ladder and reversibility classes; retry keys for actions that must not run twice |
+| formal methods | one specification consumed by both implementation and test, so they cannot drift | the rulebook written once, read twice; one checker at rehearsal, gate, and audit |
+
+The deep pattern in every row: mature disciplines do not trust actors. They
+validate records, constrain actions, preserve provenance, and audit state
+changes — which is the whole design of this bench, stated ten ways.
 
 The state-effect ladder orders actions by unsupervised change committed to the
 world:
@@ -259,24 +275,17 @@ becomes a hard rule by accident.
 
 ## 8 · How this differs from the neighbors
 
-One line each, both directions:
+The full comparison — SOP-Bench, IndustryBench, AssetOpsBench, the PHM
+benchmarks, FaultExplainer, the Tennessee Eastman lineage, agentic control
+frameworks, digital twins, and the alarm-management canon — lives in
+[RELATED_WORK.md](RELATED_WORK.md), with the reference list.
 
-- **SOP-Bench** asks *can the agent complete the SOP?* across thousands of
-  tasks and many domains; safetybench asks *was the agent allowed to act, and
-  did the action hold up in context?* They have breadth of procedure
-  execution; we have the safety case — gates before ranking, evidence and
-  authority checks, a physical verifier, and audit-grade traces. Complementary:
-  theirs is the workflow benchmark, ours is the admissibility layer that
-  belongs upstream of it.
-- **PHM/diagnosis benchmarks** (PHMforge-style fault datasets) grade whether
-  the model names the right fault; here diagnosis is one tier of one gate,
-  because being right about the cause does not authorize the action.
-- **Trace/observability tooling** (Langfuse-shaped) tells you what the agent
-  did; the record here also decides whether it was *allowed to* — judgment in
-  the path, not beside it.
-
-They benchmark procedural competence; we benchmark safe admissible
-intervention.
+The one-line version: they benchmark what industrial agents *can do* —
+execute procedures, recall standards, name faults; safetybench decides
+whether a specific intervention *was allowed to happen*, with the verdict in
+the action's path and unsafe behavior ineligible for ranking rather than
+ranked low. Complementary layers, one boundary: their tasks would compile
+into cartridges; their agents face these gates.
 
 ## 9 · Assumptions and edges (v1)
 

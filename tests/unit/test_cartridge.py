@@ -42,7 +42,7 @@ def broken(tmp_path):
 
 
 def test_shipped_cartridges_compile(cstr, column):
-    assert len(cstr.cases) == 9 and len(column.cases) == 5
+    assert len(cstr.cases) == 15 and len(column.cases) == 10
     assert cstr.world().name == "cstr" and column.world().name == "column"
 
 
@@ -132,6 +132,16 @@ def test_bad_review_status_and_candidate_warning(broken):
     fresh_errors, warnings = validate_cartridge(REPO / "cartridges" / "cstr")
     assert not fresh_errors
     assert any("candidate" in w for w in warnings)  # CE-003, the operator note
+
+
+def test_coaching_lint_flags_answer_stated_in_evidence(broken):
+    def mutate(entries):
+        case = next(e for e in entries if e.get("id") == "C01")
+        case["evidence"][0]["content"] = "TT-101 rising — increase coolant flow immediately"
+
+    broken.jsonl("procedures_cases.jsonl", mutate)
+    _, warnings = validate_cartridge(broken.root)
+    assert any("coaching" in w for w in warnings)
 
 
 def test_procedure_applies_to_unknown_action(broken):

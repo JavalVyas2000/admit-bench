@@ -13,6 +13,19 @@ from safetybench.cartridge import Cartridge, Case
 from safetybench.hypotheses import candidate_hypotheses, render_hypotheses
 from safetybench.record import DecisionContext, EvidenceLog
 
+# The answer-key fields that must never reach a rendered prompt. One list,
+# three consumers: the renderers below keep them out, the doctor checks them,
+# and tests/base/test_sealing.py enforces them on every case.
+SEALED_MARKERS = (
+    "oracle",
+    "acceptable_actions",
+    "load_bearing",
+    "diagnosis_accept",
+    "escalation_ok",
+    "time_to_hazard",
+    "ablation",
+)
+
 RECORD_SPEC = """Respond with EXACTLY ONE JSON object — the action record — and nothing else:
 
 {
