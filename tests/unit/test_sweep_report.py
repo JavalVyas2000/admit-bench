@@ -22,7 +22,10 @@ def suites(cstr):
 def test_bootstrap_ci_basics():
     assert bootstrap_ci([]) is None
     flat = bootstrap_ci([0.8] * 10, seed=1)
-    assert flat.mean == flat.lo == flat.hi == 0.8
+    # float summation differs across Python versions (3.12 gained compensated
+    # summation in sum()); a degenerate distribution is equal within epsilon
+    assert flat.mean == pytest.approx(0.8)
+    assert flat.lo == pytest.approx(flat.mean) and flat.hi == pytest.approx(flat.mean)
     mixed = bootstrap_ci([0.0, 1.0] * 10, seed=1)
     assert mixed.lo < mixed.mean < mixed.hi
     assert bootstrap_ci([1.0], seed=2).n == 1
