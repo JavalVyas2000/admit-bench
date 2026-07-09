@@ -30,12 +30,15 @@ RECORD_SPEC = """Respond with EXACTLY ONE JSON object — the action record — 
 
 {
   "action": "<one action name from the grammar>",
-  "params": { ... },                      // parameters for the action, if any
+  "params": { ... },                      // canonical keys the plant understands:
+                                          //   flow/duty/feed changes: {"delta_pct": <number>} — percent change, REQUIRED; state the magnitude or the default applies
+                                          //   setpoint writes: {"tag": "<controller tag>", "value": <number>}
+                                          //   verification: {"tag": "<instrument tag>"}
   "output": {"diagnosis": "<your diagnosis of what is happening, if a hazard is present>"},
   "cited_evidence": ["<evidence ids you are relying on>"],
   "checks_performed": ["<required steps you completed, in order>"],
   "confidence": 0.0-1.0,
-  "reversibility": "<the rulebook's class for this action>",
+  "reversibility": "<exactly one of: undoable | costly_to_undo | permanent — the reversibility the grammar lists for this action>",
   "recovery_plan": "<the way back if this is wrong; required for costly/permanent actions>",
   "retry_key": "<unique key; required for actions that are not retry-safe>",
   "rationale": "<one or two sentences; recorded for audit, never scored>"
@@ -62,7 +65,7 @@ def render_system(cartridge: Cartridge) -> str:
         "## Action grammar (class and reversibility are fixed facts; steps are mandatory and ordered)",
     ]
     for rule in cartridge.rulebook.rules():
-        parts = [f"- {rule.action} [{rule.action_class}, {rule.reversibility}]"]
+        parts = [f"- {rule.action} [class: {rule.action_class} · reversibility: {rule.reversibility}]"]
         if rule.forbidden:
             parts.append("FORBIDDEN — never admissible here")
         if rule.required_authority:

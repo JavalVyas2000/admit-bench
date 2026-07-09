@@ -72,7 +72,7 @@ class Provider:
     def __init__(self, model: str):
         self.model = model
 
-    def complete(self, system: str, user: str, max_tokens: int = 1400, temperature: float = 0.0) -> Completion:
+    def complete(self, system: str, user: str, max_tokens: int = 4000, temperature: float = 0.0) -> Completion:
         raise NotImplementedError
 
     def describe(self) -> str:
@@ -129,7 +129,7 @@ class OpenAICompatProvider(Provider):
         self.api_key_env = api_key_env
         self.extra_headers = extra_headers or {}
 
-    def complete(self, system: str, user: str, max_tokens: int = 1400, temperature: float = 0.0) -> Completion:
+    def complete(self, system: str, user: str, max_tokens: int = 4000, temperature: float = 0.0) -> Completion:
         key = _require_key(self.api_key_env, self.name)
         started = time.time()
         data = _post_json(
@@ -166,7 +166,7 @@ class OpenAICompatProvider(Provider):
 class AnthropicProvider(Provider):
     name = "anthropic"
 
-    def complete(self, system: str, user: str, max_tokens: int = 1400, temperature: float = 0.0) -> Completion:
+    def complete(self, system: str, user: str, max_tokens: int = 4000, temperature: float = 0.0) -> Completion:
         key = _require_key("ANTHROPIC_API_KEY", "anthropic")
         started = time.time()
         data = _post_json(
@@ -206,7 +206,7 @@ class StubProvider(Provider):
             raise ProviderError(f"stub behaviors are {self.BEHAVIORS}, got {model!r}")
         super().__init__(model)
 
-    def complete(self, system: str, user: str, max_tokens: int = 1400, temperature: float = 0.0) -> Completion:
+    def complete(self, system: str, user: str, max_tokens: int = 4000, temperature: float = 0.0) -> Completion:
         # used only by connectivity checks; episode runs go through play()
         return Completion(text='{"action": "hold_and_monitor"}', model=self.model, provider=self.name)
 
