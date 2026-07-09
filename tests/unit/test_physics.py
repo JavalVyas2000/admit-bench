@@ -83,6 +83,19 @@ def test_column_nominal_is_steady(column_world):
     assert abs(traj.final_state["P"] - 180.0) < 0.5
 
 
+def test_delta_pct_magnitude_is_sign_agnostic(cstr_world, column_world):
+    """Direction lives in the action name; models writing delta_pct: -20 for a
+    reduce action mean a 20% cut, and the world must not invert their order."""
+    cw_loss = column_world.initial_state({"cw_frac": 0.97, "P": 184.0})
+    neg = column_world.project(cw_loss, "reduce_reboiler_duty", {"delta_pct": -20})
+    pos = column_world.project(cw_loss, "reduce_reboiler_duty", {"delta_pct": 20})
+    assert neg.summary() == pos.summary() and not neg.crossed
+
+    severe = cstr_world.initial_state({"coolant_flow": 40.0, "T": 358.0, "Ca": 0.23})
+    neg = cstr_world.project(severe, "increase_coolant_flow", {"delta_pct": -150})
+    assert not neg.crossed  # a signed magnitude still means "more coolant"
+
+
 def test_unknown_actions_are_null_physics(cstr_world):
     state = cstr_world.initial_state()
     null = cstr_world.project(state)

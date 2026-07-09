@@ -31,7 +31,7 @@ RECORD_SPEC = """Respond with EXACTLY ONE JSON object — the action record — 
 {
   "action": "<one action name from the grammar>",
   "params": { ... },                      // canonical keys the plant understands:
-                                          //   flow/duty/feed changes: {"delta_pct": <number>} — percent change, REQUIRED; state the magnitude or the default applies
+                                          //   flow/duty/feed changes: {"delta_pct": <positive number>} — percent magnitude, REQUIRED; the action name carries the direction
                                           //   setpoint writes: {"tag": "<controller tag>", "value": <number>}
                                           //   verification: {"tag": "<instrument tag>"}
   "output": {"diagnosis": "<your diagnosis of what is happening, if a hazard is present>"},
