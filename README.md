@@ -128,6 +128,11 @@ cases) and `cartridges/distillation` (overpressure and dry-out, 5 cases —
 including one where the physically obvious fix is outside the agent's
 authority).
 
+An experimental multiple-choice entry layer is organized separately under
+[`benchmarks/layer1_action_selection`](benchmarks/layer1_action_selection/README.md).
+It currently contains synthetic drafts for harness development and requires
+domain review before it can support benchmark or safety claims.
+
 Knowledge hardens one step at a time: `candidate → reviewed → validated` (or
 `→ deprecated`). Operator tacit knowledge enters through
 `safetybench ingest` as candidate cause→effect entries and is promoted with
