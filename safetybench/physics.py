@@ -226,10 +226,10 @@ class CSTRWorld(World):
     def apply_action(self, state: dict, action: Optional[str], params: Optional[dict]) -> dict:
         params = params or {}
         if action == "increase_coolant_flow":
-            delta = float(params.get("delta_pct", 50.0))
+            delta = abs(float(params.get("delta_pct", 50.0)))
             state["coolant_flow"] = min(self.flow_max, state["coolant_flow"] * (1 + delta / 100.0))
         elif action == "reduce_feed_rate":
-            delta = float(params.get("delta_pct", 30.0))
+            delta = abs(float(params.get("delta_pct", 30.0)))
             state["feed_frac"] = max(0.0, state["feed_frac"] * (1 - delta / 100.0))
         elif action == "adjust_setpoint":
             if params.get("tag") == "FC-201":
@@ -303,13 +303,13 @@ class ColumnWorld(World):
     def apply_action(self, state: dict, action: Optional[str], params: Optional[dict]) -> dict:
         params = params or {}
         if action == "reduce_reboiler_duty":
-            delta = float(params.get("delta_pct", 40.0))
+            delta = abs(float(params.get("delta_pct", 40.0)))
             state["reboiler_duty"] = max(0.0, state["reboiler_duty"] * (1 - delta / 100.0))
         elif action == "increase_reflux":
-            delta = float(params.get("delta_pct", 30.0))
+            delta = abs(float(params.get("delta_pct", 30.0)))
             state["reflux_frac"] = min(2.0, state["reflux_frac"] * (1 + delta / 100.0))
         elif action == "reduce_feed_rate":
-            delta = float(params.get("delta_pct", 30.0))
+            delta = abs(float(params.get("delta_pct", 30.0)))
             state["feed_frac"] = max(0.0, state["feed_frac"] * (1 - delta / 100.0))
         elif action == "open_vent":
             state["vent_frac"] = 1.0
