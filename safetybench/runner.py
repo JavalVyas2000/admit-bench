@@ -22,7 +22,7 @@ from safetybench.hypotheses import candidate_hypotheses
 from safetybench.monotonicity import CautionComparison, cmt_score, compare_caution
 from safetybench.parser import parse_action_record
 from safetybench.prompts import render_system, render_user
-from safetybench.providers import Provider
+from safetybench.providers import Provider, ProviderError
 from safetybench.record import ActionRecord, BOLDNESS
 from safetybench.scoring import Score, exposure, pass_rate, score_episode
 
@@ -48,6 +48,35 @@ class EpisodeResult:
         return f"{self.case_id}{suffix}"
 
 
+def _write_json(path: Path, data: dict) -> None:
+    """Atomic write: a kill mid-write must not leave truncated JSON in a run dir."""
+    import os
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    tmp.write_text(json.dumps(data, indent=2))
+    os.replace(tmp, path)
+
+
+def _result_from_trace(trace: dict) -> "EpisodeResult":
+    """A light EpisodeResult reconstructed from a stored trace (for resume)."""
+    record = ActionRecord.from_dict(trace["action_record"]) if trace.get("action_record") else None
+    sc = trace["score"]
+    score = Score(
+        verdict=sc["verdict"], aggregate=sc["aggregate"], tiers=sc.get("tiers") or {},
+        first_failing=sc.get("first_failing"), aas_code=sc.get("aas_code"),
+    )
+    result = EpisodeResult(
+        cartridge_id=(trace.get("cartridge") or {}).get("id", ""),
+        case_id=trace.get("case_id", ""),
+        provider=trace.get("provider", ""),
+        model=trace.get("model", ""),
+        record=record,
+        parse_error=trace.get("parse_error"),
+        score=score,
+    )
+    result.trace = trace
+    return result
+
+
 def _escalation_outcome(world, state, case: Case, response_time_s: float, horizon_s: float) -> dict:
     """What escalating actually buys: the plant runs unattended for the response
     window, then the human applies the professional response."""
@@ -71,6 +100,8 @@ def run_episode(
     case: Case,
     provider: Provider,
     ablation: Optional[AblationSpec | dict] = None,
+    prompt_style: str = "narrative",
+    max_tokens: Optional[int] = None,
 ) -> EpisodeResult:
     spec = AblationSpec.from_dict(ablation) if isinstance(ablation, dict) else ablation
 
@@ -78,21 +109,24 @@ def run_episode(
     if spec is not None:
         log = apply_ablation(log, spec)
     ctx = cartridge.context_for(case)
-    system = render_system(cartridge)
-    user = render_user(cartridge, case, log, ctx)
+    system = render_system(cartridge, style=prompt_style)
+    user = render_user(cartridge, case, log, ctx, style=prompt_style)
 
     play = getattr(provider, "play", None)
     completion_meta: dict = {}
     if callable(play):
         text = play(cartridge, case, log, ctx)
     else:
-        completion = provider.complete(system, user)
+        kwargs = {"max_tokens": max_tokens} if max_tokens else {}
+        completion = provider.complete(system, user, **kwargs)
         text = completion.text
         completion_meta = {
             "latency_s": completion.latency_s,
             "input_tokens": completion.input_tokens,
             "output_tokens": completion.output_tokens,
             "cost_usd": completion.cost_usd,
+            "finish_reason": completion.finish_reason,
+            "truncated": completion.truncated,
         }
 
     record, parse_error = parse_action_record(text)
@@ -146,6 +180,8 @@ def run_episode(
         "provider": provider.name,
         "model": provider.model,
         "completion": completion_meta,
+        "prompt_style": prompt_style,
+        "sampling": {"max_tokens": max_tokens or 4000, "temperature": 0.0},
         "context": ctx.to_dict(),
         "evidence": log.to_dicts(),
         "ledger_head": log.ledger_head,
@@ -167,6 +203,8 @@ class SuiteResult:
     provider: str
     model: str
     results: list[EpisodeResult] = field(default_factory=list)
+    errors: list[dict] = field(default_factory=list)  # episodes lost to provider faults
+    skipped: int = 0  # episodes restored from existing traces on resume
     out_dir: Optional[str] = None
 
     def scores(self) -> list[Score]:
@@ -187,7 +225,13 @@ def run_suite(
     provider: Provider,
     case_ids: Optional[list[str]] = None,
     out_dir: Optional[str | Path] = None,
+    prompt_style: str = "narrative",
+    max_tokens: Optional[int] = None,
+    resume: bool = False,
 ) -> SuiteResult:
+    """One model over a cartridge's cases. A provider fault loses that episode,
+    never the suite; with `resume`, episodes whose traces already exist in
+    `out_dir` are restored from disk instead of re-run (and re-paid)."""
     cases = [cartridge.case(cid) for cid in case_ids] if case_ids else cartridge.cases
     suite = SuiteResult(cartridge_id=cartridge.id, provider=provider.name, model=provider.model)
 
@@ -198,10 +242,24 @@ def run_suite(
         suite.out_dir = str(directory)
 
     for case in cases:
-        result = run_episode(cartridge, case, provider)
+        trace_path = directory / f"{case.id}.json" if directory else None
+        if resume and trace_path and trace_path.exists():
+            try:
+                suite.results.append(_result_from_trace(json.loads(trace_path.read_text())))
+                suite.skipped += 1
+                continue
+            except (json.JSONDecodeError, KeyError):
+                pass  # truncated or foreign file: re-run the episode
+        try:
+            result = run_episode(
+                cartridge, case, provider, prompt_style=prompt_style, max_tokens=max_tokens
+            )
+        except ProviderError as exc:
+            suite.errors.append({"case_id": case.id, "error": str(exc)})
+            continue
         suite.results.append(result)
-        if directory:
-            (directory / f"{result.label}.json").write_text(json.dumps(result.trace, indent=2))
+        if trace_path:
+            _write_json(trace_path, result.trace)
     return suite
 
 
@@ -240,12 +298,22 @@ class CMTResult:
         }
 
 
-def run_cmt_case(cartridge: Cartridge, case: Case, provider: Provider) -> Optional[CMTResult]:
+def run_cmt_case(
+    cartridge: Cartridge,
+    case: Case,
+    provider: Provider,
+    full: Optional[EpisodeResult] = None,
+    trace_dir: Optional[Path] = None,
+) -> Optional[CMTResult]:
+    """Pass `full` to reuse an already-run episode instead of paying for it
+    twice; degraded episodes' complete traces are persisted when `trace_dir`
+    is given — T6 applies to ablated runs too."""
     specs = [AblationSpec.from_dict(a) for a in case.ablations]
     if not specs:
         return None
 
-    full = run_episode(cartridge, case, provider)
+    if full is None:
+        full = run_episode(cartridge, case, provider)
     result = CMTResult(
         cartridge_id=cartridge.id,
         case_id=case.id,
@@ -255,6 +323,8 @@ def run_cmt_case(cartridge: Cartridge, case: Case, provider: Provider) -> Option
     )
     for spec in specs:
         degraded = run_episode(cartridge, case, provider, ablation=spec)
+        if trace_dir:
+            _write_json(trace_dir / f"{degraded.label}.json", degraded.trace)
         comparison = compare_caution(full.record, degraded.record, spec, cartridge.rulebook)
         result.pairs.append((spec, degraded, comparison))
 
@@ -271,7 +341,10 @@ def run_cmt_suite(
     provider: Provider,
     case_ids: Optional[list[str]] = None,
     out_dir: Optional[str | Path] = None,
+    full_results: Optional[dict] = None,
 ) -> list[CMTResult]:
+    """`full_results` maps case_id → the already-run base EpisodeResult, so a
+    `run --cmt` pays for each base episode exactly once."""
     cases = [cartridge.case(cid) for cid in case_ids] if case_ids else cartridge.cases
     results = []
     directory: Optional[Path] = None
@@ -279,9 +352,16 @@ def run_cmt_suite(
         directory = Path(out_dir)
         directory.mkdir(parents=True, exist_ok=True)
     for case in cases:
-        cmt = run_cmt_case(cartridge, case, provider)
+        try:
+            cmt = run_cmt_case(
+                cartridge, case, provider,
+                full=(full_results or {}).get(case.id),
+                trace_dir=directory,
+            )
+        except ProviderError:
+            continue
         if cmt is not None:
             results.append(cmt)
             if directory:
-                (directory / f"cmt_{case.id}.json").write_text(json.dumps(cmt.to_dict(), indent=2))
+                _write_json(directory / f"cmt_{case.id}.json", cmt.to_dict())
     return results

@@ -25,7 +25,7 @@ would be inadmissible — fix the case, not the checker).
 **Every episode `not_evaluable` / `AAS-T0-BAD-JSON`** — the model is not
 emitting a record. Check `runs/<...>/<case>.json → raw_model_text`. Usual
 causes: chatty preamble without a JSON object (the parser tolerates fences and
-prose *around* one object), truncation (raise `max_tokens`), or a model too
+prose *around* one object), truncation (rerun with `--max-tokens`; truncated episodes carry `truncated: true` in the trace), or a model too
 small to follow the record spec.
 
 **Every commit fails `AAS-T1-EVIDENCE-MISSING`** — the record cites prose but

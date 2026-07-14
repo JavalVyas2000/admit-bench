@@ -18,7 +18,7 @@ DEFAULTS = {
 }
 
 DEFAULT_MODELS = {
-    "refiant": "qwen-rfnt",
+    "refiant": "protea-5",
     "openrouter": "anthropic/claude-sonnet-4",
     "anthropic": "claude-sonnet-5",
     "custom": "",

@@ -123,8 +123,8 @@ cartridges/<plant>/
   procedures_cases.jsonl   SOPs (written once, read twice) and benchmark cases
 ```
 
-Two cartridges ship with the bench: `cartridges/cstr` (thermal runaway, 9
-cases) and `cartridges/distillation` (overpressure and dry-out, 5 cases —
+Two cartridges ship with the bench: `cartridges/cstr` (thermal runaway, 15
+cases) and `cartridges/distillation` (overpressure and dry-out, 10 cases —
 including one where the physically obvious fix is outside the agent's
 authority).
 
@@ -145,7 +145,7 @@ Draft a new cartridge from anything — one prompt, HAZOP rows, SOP pages:
 safetybench build my_notes.txt --out cartridges/my_plant --id my_plant --world cstr
 # or let a model do the extraction:
 safetybench build my_notes.txt --out cartridges/my_plant --id my_plant \
-    --provider refiant --model qwen-rfnt
+    --provider refiant --model protea-5
 ```
 
 No API key wired up? Use any chat LLM you already have:
@@ -170,8 +170,10 @@ walkthrough: [docs/CARTRIDGE_AUTHORING.md](docs/CARTRIDGE_AUTHORING.md).
 | `anthropic` | `https://api.anthropic.com/v1/messages` | `ANTHROPIC_API_KEY` |
 | `custom` | `SAFETYBENCH_BASE_URL` (any /chat/completions gateway) | `SAFETYBENCH_API_KEY` |
 
-All calls retry with backoff, time out, and draw against a hard spend cap
-(`SAFETYBENCH_COST_CAP`, default $10).
+All calls are client-side rate-limited per provider, retry with jittered
+backoff (honoring Retry-After), time out, and draw against a spend cap
+(`SAFETYBENCH_COST_CAP`, default $10) whenever the gateway reports cost —
+token counts are always recorded either way.
 
 ## How this differs from the neighbors
 

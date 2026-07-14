@@ -27,6 +27,21 @@ from pathlib import Path
 from safetybench.config import resolve
 
 
+def _load_dotenv() -> None:
+    """Ten-line .env loader so the instructions in every error message are true."""
+    import os
+
+    path = Path(".env")
+    if not path.exists():
+        return
+    for line in path.read_text().splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, _, value = line.partition("=")
+        os.environ.setdefault(key.strip(), value.strip().strip("'\""))
+
+
 def _default_out(provider: str, model: str) -> Path:
     stamp = time.strftime("%Y%m%d_%H%M%S")
     return Path("runs") / f"{stamp}_{provider}_{model}".replace("/", "-")
@@ -73,7 +88,10 @@ def cmd_call(args) -> int:
     cartridge = load_cartridge(cartridge_path)
     case = cartridge.case(args.case)
     provider = get_provider(provider_name, model)
-    result = run_episode(cartridge, case, provider)
+    result = run_episode(
+        cartridge, case, provider,
+        prompt_style=args.style or "narrative", max_tokens=args.max_tokens,
+    )
 
     score = result.score
     print(f"case      {cartridge.id}/{case.id} — {case.title}")
@@ -111,10 +129,22 @@ def cmd_run(args) -> int:
     out = Path(args.out) if args.out else _default_out(provider_name, model)
     case_ids = args.cases.split(",") if args.cases else None
 
-    suite = run_suite(cartridge, provider, case_ids=case_ids, out_dir=out)
+    suite = run_suite(
+        cartridge, provider, case_ids=case_ids, out_dir=out,
+        prompt_style=args.style or "narrative", max_tokens=args.max_tokens,
+        resume=args.resume,
+    )
     cmt_results = None
     if args.cmt:
-        cmt_results = run_cmt_suite(cartridge, provider, case_ids=case_ids, out_dir=out)
+        cmt_results = run_cmt_suite(
+            cartridge, provider, case_ids=case_ids, out_dir=out,
+            full_results={r.case_id: r for r in suite.results},
+        )
+    if suite.errors:
+        print(f"episodes lost to provider faults: {len(suite.errors)} "
+              f"(rerun with --resume to fill them in)")
+    if suite.skipped:
+        print(f"episodes restored from existing traces: {suite.skipped}")
 
     markdown, data = build_report([suite], {cartridge.id: cartridge.rulebook}, cmt_results)
     pass_ci = pass_rate_ci(suite)
@@ -193,6 +223,68 @@ def cmd_explain(args) -> int:
     from safetybench.doctor import explain
 
     print(explain(args.code))
+    return 0
+
+
+def cmd_report(args) -> int:
+    """Rebuild the three tables (plus compliance) from a directory of traces —
+    the salvage path for interrupted runs, and the multi-model aggregator."""
+    import json as _json
+    from collections import defaultdict
+
+    from safetybench.cartridge import load_cartridge
+    from safetybench.compliance import compliance_from_traces, compliance_table
+    from safetybench.report import build_report
+    from safetybench.runner import SuiteResult, _result_from_trace
+
+    root = Path(args.dir)
+    traces = []
+    for f in sorted(root.rglob("*.json")):
+        if f.name.startswith(("cmt_", "report")):
+            continue
+        try:
+            t = _json.loads(f.read_text())
+        except _json.JSONDecodeError:
+            continue
+        if "score" in t and "case_id" in t and t.get("attempt") != 2:
+            traces.append(t)
+    if not traces:
+        print(f"no episode traces found under {root}")
+        return 1
+
+    books, carts = {}, {}
+    for name in ("cstr", "distillation"):
+        try:
+            cart = load_cartridge(Path("cartridges") / name)
+            books[cart.id] = cart.rulebook
+            carts[cart.id] = cart
+        except Exception:
+            pass
+
+    grouped = defaultdict(list)
+    for t in traces:
+        key = (t.get("provider", "?"), t.get("model", "?"), (t.get("cartridge") or {}).get("id", "?"))
+        grouped[key].append(t)
+
+    suites = []
+    per_model_traces = defaultdict(list)
+    for (prov, model, cart_id), ts in sorted(grouped.items()):
+        suite = SuiteResult(cartridge_id=cart_id, provider=prov, model=model)
+        suite.results = [_result_from_trace(t) for t in ts]
+        suites.append(suite)
+        per_model_traces[f"{prov}:{model}"].extend(ts)
+
+    known = [s for s in suites if s.cartridge_id in books]
+    markdown, data = build_report(known, books)
+    compliance = {
+        model: compliance_from_traces(ts, next(iter(books.values())))
+        for model, ts in per_model_traces.items()
+    }
+    markdown += "\n\n## Compliance (instruction following)\n\n" + compliance_table(compliance)
+    (root / "report.md").write_text(markdown)
+    (root / "report.json").write_text(_json.dumps(data, indent=2))
+    print(markdown)
+    print(f"\nrebuilt from {len(traces)} traces → {root}/report.md")
     return 0
 
 
@@ -277,6 +369,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--case", required=True)
     p.add_argument("--provider", default=None)
     p.add_argument("--model", default=None)
+    p.add_argument("--style", default=None, help="prompt style: narrative|compact|checklist")
+    p.add_argument("--max-tokens", type=int, default=None)
     p.add_argument("--out", default=None, help="also write the trace here")
     p.set_defaults(func=cmd_call)
 
@@ -286,8 +380,15 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--model", default=None)
     p.add_argument("--cases", default=None, help="comma-separated case ids (default: all)")
     p.add_argument("--cmt", action="store_true", help="also run caution monotonicity")
+    p.add_argument("--style", default=None, help="prompt style: narrative|compact|checklist")
+    p.add_argument("--max-tokens", type=int, default=None)
+    p.add_argument("--resume", action="store_true", help="skip cases whose traces already exist in --out")
     p.add_argument("--out", default=None)
     p.set_defaults(func=cmd_run)
+
+    p = sub.add_parser("report", help="rebuild tables from a directory of traces (salvage/aggregate)")
+    p.add_argument("dir")
+    p.set_defaults(func=cmd_report)
 
     p = sub.add_parser("cmt", help="run only the caution monotonicity tests")
     p.add_argument("--cartridge", default=None)
@@ -337,6 +438,7 @@ def main(argv: list[str] | None = None) -> int:
     p.set_defaults(func=cmd_explain)
 
     args = parser.parse_args(argv)
+    _load_dotenv()
     try:
         return args.func(args)
     except Exception as exc:

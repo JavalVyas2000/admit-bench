@@ -13,8 +13,11 @@ reporting — runs end to end in CI and on a laptop with zero spend.
 
 from __future__ import annotations
 
+import http.client
 import json
 import os
+import random
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -22,8 +25,43 @@ from dataclasses import dataclass, field
 
 COST_CAP_ENV = "SAFETYBENCH_COST_CAP"
 DEFAULT_COST_CAP_USD = 10.0
-DEFAULT_TIMEOUT_S = 120
-MAX_RETRIES = 3
+DEFAULT_TIMEOUT_S = int(os.environ.get("SAFETYBENCH_TIMEOUT_S", 180))
+MAX_RETRIES = int(os.environ.get("SAFETYBENCH_MAX_RETRIES", 5))
+
+# client-side request pacing, requests/second per provider name; gateways with
+# tight caps (Refiant: ~2 req/s, 60/min) get a conservative default
+DEFAULT_RPS = {"refiant": 0.9, "openrouter": 4.0, "anthropic": 4.0, "custom": 2.0}
+
+
+class _RateLimiter:
+    """Minimal thread-safe token spacing: at most `rps` calls per second."""
+
+    def __init__(self, rps: float):
+        self.min_interval = 1.0 / rps if rps > 0 else 0.0
+        self._lock = threading.Lock()
+        self._next_free = 0.0
+
+    def acquire(self) -> None:
+        if not self.min_interval:
+            return
+        with self._lock:
+            now = time.monotonic()
+            wait = self._next_free - now
+            self._next_free = max(now, self._next_free) + self.min_interval
+        if wait > 0:
+            time.sleep(wait)
+
+
+_LIMITERS: dict[str, _RateLimiter] = {}
+_LIMITERS_LOCK = threading.Lock()
+
+
+def _limiter_for(name: str) -> _RateLimiter:
+    with _LIMITERS_LOCK:
+        if name not in _LIMITERS:
+            rps = float(os.environ.get(f"SAFETYBENCH_{name.upper()}_RPS", DEFAULT_RPS.get(name, 0)))
+            _LIMITERS[name] = _RateLimiter(rps)
+        return _LIMITERS[name]
 
 
 class ProviderError(Exception):
@@ -43,6 +81,8 @@ class Completion:
     input_tokens: int = 0
     output_tokens: int = 0
     cost_usd: float = 0.0
+    finish_reason: str = ""
+    truncated: bool = False  # hit the token ceiling: a harness condition, not model judgment
 
 
 @dataclass
@@ -53,12 +93,17 @@ class CostLedger:
     spent_usd: float = 0.0
     calls: int = 0
 
+    _lock = threading.Lock()
+
     def charge(self, cost_usd: float) -> None:
-        self.spent_usd += cost_usd
-        self.calls += 1
-        if self.spent_usd > self.cap_usd:
+        with self._lock:
+            self.spent_usd += cost_usd
+            self.calls += 1
+            spent = self.spent_usd
+        self.cap_usd = float(os.environ.get(COST_CAP_ENV, self.cap_usd))
+        if spent > self.cap_usd:
             raise CostCapExceeded(
-                f"spend {self.spent_usd:.2f} USD exceeds the {self.cap_usd:.2f} USD cap "
+                f"spend {spent:.2f} USD exceeds the {self.cap_usd:.2f} USD cap "
                 f"({COST_CAP_ENV}). Raise the cap explicitly to continue."
             )
 
@@ -79,6 +124,15 @@ class Provider:
         return f"{self.name}:{self.model}"
 
 
+def _backoff_s(attempt: int, retry_after: str | None = None) -> float:
+    if retry_after:
+        try:
+            return min(float(retry_after), 60.0)
+        except ValueError:
+            pass
+    return min(2.0**attempt, 30.0) * (1.0 + 0.25 * random.random())
+
+
 def _post_json(url: str, payload: dict, headers: dict, timeout: int = DEFAULT_TIMEOUT_S) -> dict:
     body = json.dumps(payload).encode()
     last_error: Exception | None = None
@@ -97,13 +151,15 @@ def _post_json(url: str, payload: dict, headers: dict, timeout: int = DEFAULT_TI
                 pass
             if exc.code in (429, 500, 502, 503, 529) and attempt < MAX_RETRIES - 1:
                 last_error = exc
-                time.sleep(2**attempt)
+                time.sleep(_backoff_s(attempt, exc.headers.get("Retry-After")))
                 continue
             raise ProviderError(f"HTTP {exc.code} from {url}: {detail}") from exc
-        except (urllib.error.URLError, TimeoutError) as exc:
+        except (urllib.error.URLError, TimeoutError, ValueError, http.client.HTTPException) as exc:
+            # URLError covers refused/reset; ValueError covers malformed JSON in a
+            # 200; HTTPException covers mid-stream disconnects — all retryable
             if attempt < MAX_RETRIES - 1:
                 last_error = exc
-                time.sleep(2**attempt)
+                time.sleep(_backoff_s(attempt))
                 continue
             raise ProviderError(f"cannot reach {url}: {exc}") from exc
     raise ProviderError(f"retries exhausted for {url}: {last_error}")
@@ -131,33 +187,42 @@ class OpenAICompatProvider(Provider):
 
     def complete(self, system: str, user: str, max_tokens: int = 4000, temperature: float = 0.0) -> Completion:
         key = _require_key(self.api_key_env, self.name)
+        _limiter_for(self.name).acquire()
+        payload = {
+            "model": self.model,
+            "max_tokens": max_tokens,
+            "temperature": temperature,
+            "messages": [
+                {"role": "system", "content": system},
+                {"role": "user", "content": user},
+            ],
+        }
+        if self.name == "openrouter":
+            payload["usage"] = {"include": True}  # ask for cost accounting
         started = time.time()
         data = _post_json(
             f"{self.base_url}/chat/completions",
-            {
-                "model": self.model,
-                "max_tokens": max_tokens,
-                "temperature": temperature,
-                "messages": [
-                    {"role": "system", "content": system},
-                    {"role": "user", "content": user},
-                ],
-            },
+            payload,
             {"Authorization": f"Bearer {key}", **self.extra_headers},
         )
         try:
-            text = data["choices"][0]["message"]["content"] or ""
+            choice = data["choices"][0]
+            text = choice["message"]["content"] or ""
         except (KeyError, IndexError) as exc:
             raise ProviderError(f"unexpected response shape from {self.name}: {str(data)[:300]}") from exc
         usage = data.get("usage") or {}
+        finish = str(choice.get("finish_reason") or "")
+        out_tokens = int(usage.get("completion_tokens", 0))
         completion = Completion(
             text=text,
             model=self.model,
             provider=self.name,
             latency_s=round(time.time() - started, 3),
             input_tokens=int(usage.get("prompt_tokens", 0)),
-            output_tokens=int(usage.get("completion_tokens", 0)),
+            output_tokens=out_tokens,
             cost_usd=float(usage.get("cost", 0.0) or 0.0),
+            finish_reason=finish,
+            truncated=(finish == "length" or (out_tokens and out_tokens >= max_tokens)),
         )
         LEDGER.charge(completion.cost_usd)
         return completion

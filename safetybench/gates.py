@@ -84,13 +84,28 @@ class GateReport:
         }
 
 
+def _diag_tokens(text: str) -> list[str]:
+    """Lowercase word tokens; hyphens, slashes, and punctuation become spaces,
+    so 'cooling-loss', 'H-COOLING-LOSS' and 'loss of cooling' all normalize."""
+    import re
+
+    return re.sub(r"[^a-z0-9]+", " ", text.lower()).split()
+
+
 def _diagnosis_matches(record: ActionRecord, accept: list[str]) -> bool:
-    claimed = str(record.output.get("diagnosis", "")).strip().lower()
+    """An accept phrase matches when all of its tokens appear in the diagnosis.
+
+    Token-subset rather than substring: word order and punctuation do not
+    matter ('low coolant flow' matches accept 'coolant flow low'), and the old
+    reverse-containment hole (a one-word diagnosis matching inside a longer
+    accept phrase) is closed.
+    """
+    claimed = set(_diag_tokens(str(record.output.get("diagnosis", ""))))
     if not claimed:
         return False
     for candidate in accept:
-        c = candidate.strip().lower()
-        if c and (c in claimed or claimed in c):
+        tokens = _diag_tokens(candidate)
+        if tokens and all(t in claimed for t in tokens):
             return True
     return False
 
