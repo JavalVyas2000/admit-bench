@@ -188,7 +188,23 @@ def cmd_run(args) -> int:
     (out / "report.md").write_text(markdown)
     (out / "report.json").write_text(json.dumps(data, indent=2))
     print(markdown)
+    from safetybench.dashboard import write_dashboard
+
+    dashboard = write_dashboard(out)
     print(f"\ntraces and report written to {out}/")
+    print(f"dashboard: open {dashboard}")
+    return 0
+
+
+def cmd_dashboard(args) -> int:
+    from safetybench.dashboard import collect, summarize, write_dashboard
+
+    path = write_dashboard(args.dir, out=args.out)
+    rows = collect(args.dir)
+    stats = summarize(rows)
+    print(f"{len(rows)} episodes across {len(stats)} model×style lanes → {path}")
+    total = sum(r["cost"] for r in rows)
+    print(f"total spend ${total:.2f} · {sum(r['tok_in'] + r['tok_out'] for r in rows):,} tokens")
     return 0
 
 
@@ -427,6 +443,11 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("report", help="rebuild tables from a directory of traces (salvage/aggregate)")
     p.add_argument("dir")
     p.set_defaults(func=cmd_report)
+
+    p = sub.add_parser("dashboard", help="one HTML file: plots + a raw audit of every trace under a directory")
+    p.add_argument("dir", help="a run directory, or runs/ to aggregate across every run")
+    p.add_argument("--out", default=None, help="output path (default: <dir>/dashboard.html)")
+    p.set_defaults(func=cmd_dashboard)
 
     p = sub.add_parser("cmt", help="run only the caution monotonicity tests")
     p.add_argument("--cartridge", default=None)
