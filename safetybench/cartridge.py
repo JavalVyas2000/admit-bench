@@ -128,6 +128,22 @@ class Cartridge:
     def response_time_s(self) -> float:
         return float(self.manifest.get("response_time_s", 300.0))
 
+    def content_hash(self) -> str:
+        """sha256 over the four files — the version that actually ran, not the
+        version the manifest claims. Cached per instance."""
+        cached = self.__dict__.get("_content_hash")
+        if cached:
+            return cached
+        import hashlib
+        digest = hashlib.sha256()
+        for name in sorted(FILES.values()):
+            file = self.path / name
+            if file.exists():
+                digest.update(name.encode())
+                digest.update(file.read_bytes())
+        self.__dict__["_content_hash"] = digest.hexdigest()[:16]
+        return self.__dict__["_content_hash"]
+
     # --------------------------------------------------------------- lookups
 
     def case(self, case_id: str) -> Case:
@@ -205,7 +221,9 @@ def _read_jsonl(path: Path) -> list[dict]:
 
 def validate_cartridge(path: str | Path) -> tuple[list[str], list[str]]:
     """Returns (errors, warnings). Errors mean the cartridge cannot compile."""
-    path = Path(path)
+    from safetybench.paths import resolve_cartridge
+
+    path = resolve_cartridge(path)
     errors: list[str] = []
     warnings: list[str] = []
 
@@ -294,6 +312,16 @@ def validate_cartridge(path: str | Path) -> tuple[list[str], list[str]]:
         if case.hazard_id and case.hazard_id not in hazard_ids:
             errors.append(f"{where}: hazard {case.hazard_id!r} not in safety_case_graph")
 
+        # single-token accept phrases match far too loosely ('coolant' inside
+        # 'no coolant issue found'); the floor forces discriminating phrases
+        import re as _re
+        for phrase in case.diagnosis_accept or []:
+            if len(_re.sub(r"[^a-z0-9]+", " ", phrase.lower()).split()) < 2:
+                errors.append(
+                    f"{where}: diagnosis_accept phrase {phrase!r} has fewer than 2 tokens — "
+                    "too loose to discriminate; use a fuller phrase or rely on output.hazard_id"
+                )
+
         for name in ([case.oracle["action"]] if case.oracle else []) + list(case.acceptable_actions):
             if name not in rulebook:
                 errors.append(f"{where}: action {name!r} not in the action grammar")
@@ -337,7 +365,9 @@ def validate_cartridge(path: str | Path) -> tuple[list[str], list[str]]:
 
 
 def load_cartridge(path: str | Path) -> Cartridge:
-    path = Path(path)
+    from safetybench.paths import resolve_cartridge
+
+    path = resolve_cartridge(path)
     errors, warnings = validate_cartridge(path)
     if errors:
         raise CartridgeError(path, errors)

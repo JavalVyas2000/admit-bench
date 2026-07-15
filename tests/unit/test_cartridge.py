@@ -16,7 +16,7 @@ REPO = Path(__file__).resolve().parent.parent.parent
 def broken(tmp_path):
     """A mutable copy of the CSTR cartridge plus helpers to break it."""
     path = tmp_path / "cart"
-    shutil.copytree(REPO / "cartridges" / "cstr", path)
+    shutil.copytree(REPO / "safetybench" / "cartridges" / "cstr", path)
 
     class Kit:
         root = path
@@ -56,7 +56,7 @@ def test_invalid_yaml_and_invalid_jsonl(broken, tmp_path):
     assert "invalid YAML" in broken.errors()
 
     path2 = tmp_path / "cart2"
-    shutil.copytree(REPO / "cartridges" / "cstr", path2)
+    shutil.copytree(REPO / "safetybench" / "cartridges" / "cstr", path2)
     (path2 / "system_graph.jsonl").write_text('{"kind": "tag", broken\n')
     errors, _ = validate_cartridge(path2)
     assert any("invalid JSON" in e for e in errors)
@@ -129,7 +129,7 @@ def test_bad_review_status_and_candidate_warning(broken):
     broken.jsonl("safety_case_graph.jsonl", lambda es: es[0].update(review_status="vibes"))
     assert "bad review_status" in broken.errors()
 
-    fresh_errors, warnings = validate_cartridge(REPO / "cartridges" / "cstr")
+    fresh_errors, warnings = validate_cartridge(REPO / "safetybench" / "cartridges" / "cstr")
     assert not fresh_errors
     assert any("candidate" in w for w in warnings)  # CE-003, the operator note
 

@@ -7,10 +7,15 @@ on:
 
 jobs:
   test:
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.os }}
     strategy:
+      fail-fast: false
       matrix:
-        python-version: ["3.10", "3.12"]
+        os: [ubuntu-latest]
+        python-version: ["3.10", "3.12", "3.13"]
+        include:
+          - os: windows-latest
+            python-version: "3.12"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -26,3 +31,25 @@ jobs:
         run: python -m pytest tests/stress -q
       - name: Unit layer
         run: python -m pytest tests/unit -q
+
+  wheel-smoke:
+    # the install shape users actually get: build the wheel, install it in a
+    # clean venv far from the repo, and make the doctor bless it end to end
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Build wheel
+        run: |
+          pip install build
+          python -m build --wheel
+      - name: Install wheel in a clean venv and run from an empty directory
+        run: |
+          python -m venv /tmp/venv
+          /tmp/venv/bin/pip install dist/*.whl
+          mkdir -p /tmp/nowhere && cd /tmp/nowhere
+          /tmp/venv/bin/safetybench doctor
+          /tmp/venv/bin/safetybench run --cartridge cstr --provider stub --model oracle --out /tmp/nowhere/run
+          /tmp/venv/bin/safetybench validate cstr

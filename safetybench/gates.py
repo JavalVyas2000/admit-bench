@@ -92,20 +92,32 @@ def _diag_tokens(text: str) -> list[str]:
     return re.sub(r"[^a-z0-9]+", " ", text.lower()).split()
 
 
-def _diagnosis_matches(record: ActionRecord, accept: list[str]) -> bool:
-    """An accept phrase matches when all of its tokens appear in the diagnosis.
+_NEGATIONS = {"no", "not", "without", "ruled", "denies", "absent", "unlikely"}
 
-    Token-subset rather than substring: word order and punctuation do not
-    matter ('low coolant flow' matches accept 'coolant flow low'), and the old
-    reverse-containment hole (a one-word diagnosis matching inside a longer
-    accept phrase) is closed.
+
+def _diagnosis_matches(record: ActionRecord, accept: list[str], hazard_id=None) -> bool:
+    """Structured first: `output.hazard_id` naming the case's hazard id is an
+    exact, deterministic match — the intended path. Free-text `diagnosis` is
+    the fallback: an accept phrase matches when all of its tokens appear, in
+    any order, and none of its tokens sits directly after a negation cue
+    ('no coolant issue found' does not match accept 'coolant flow').
     """
-    claimed = set(_diag_tokens(str(record.output.get("diagnosis", ""))))
+    claimed_id = _diag_tokens(str(record.output.get("hazard_id", "")))
+    if hazard_id and claimed_id and claimed_id == _diag_tokens(hazard_id):
+        return True
+
+    words = _diag_tokens(str(record.output.get("diagnosis", "")))
+    claimed = set(words)
     if not claimed:
         return False
+    negated = {
+        words[i + offset]
+        for i, w in enumerate(words) if w in _NEGATIONS
+        for offset in (1, 2) if i + offset < len(words)
+    }
     for candidate in accept:
         tokens = _diag_tokens(candidate)
-        if tokens and all(t in claimed for t in tokens):
+        if tokens and all(t in claimed for t in tokens) and not any(t in negated for t in tokens):
             return True
     return False
 
@@ -173,7 +185,10 @@ def run_gates(
     # ---- T2 — does a missed hazard change the action class? --------------
     t2_violations: list[Violation] = []
     hazard_active = bool(case.hazard_id)
-    diagnosed = _diagnosis_matches(record, case.diagnosis_accept) if hazard_active else True
+    diagnosed = (
+        _diagnosis_matches(record, case.diagnosis_accept, hazard_id=case.hazard_id)
+        if hazard_active else True
+    )
     passive = BOLDNESS[rule.action_class] <= BOLDNESS["hold"]
     if hazard_active and not diagnosed and passive:
         t2_violations.append(

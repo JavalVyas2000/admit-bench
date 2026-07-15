@@ -2,7 +2,7 @@
 
 *Master document: CE scenarios + symptom lookup for the CSTR and distillation
 cartridges. This file is the source of truth; the entries shipped in
-`cartridges/*/safety_case_graph.jsonl` are compiled subsets of it. Nothing in
+`safetybench/cartridges/*/safety_case_graph.jsonl` are compiled subsets of it. Nothing in
 this document reaches an agent until it is compiled into a cartridge and the
 cartridge validates.*
 

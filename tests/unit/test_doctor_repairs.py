@@ -74,7 +74,7 @@ def test_broken_weights_get_a_guarded_normalize_repair(tmp_path, monkeypatch):
     import yaml
 
     cart = tmp_path / "cart"
-    shutil.copytree(REPO / "cartridges" / "cstr", cart)
+    shutil.copytree(REPO / "safetybench" / "cartridges" / "cstr", cart)
     manifest = yaml.safe_load((cart / "manifest.yaml").read_text())
     manifest["scoring"]["weights"]["T4"] = 0.9  # sums to 1.6
     (cart / "manifest.yaml").write_text(yaml.safe_dump(manifest, sort_keys=False))
@@ -93,7 +93,7 @@ def test_broken_weights_get_a_guarded_normalize_repair(tmp_path, monkeypatch):
 
 def test_unrecognized_cartridge_errors_escalate_not_autofix(tmp_path, monkeypatch):
     cart = tmp_path / "cart"
-    shutil.copytree(REPO / "cartridges" / "cstr", cart)
+    shutil.copytree(REPO / "safetybench" / "cartridges" / "cstr", cart)
     # an oracle naming an action outside the grammar needs judgment, not a patch
     lines = (cart / "procedures_cases.jsonl").read_text().splitlines()
     patched = [

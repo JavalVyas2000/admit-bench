@@ -36,7 +36,7 @@ def bundled_cartridge(name: str = "cstr") -> str:
     local = Path("cartridges") / name
     if (local / "manifest.yaml").exists():
         return str(local)
-    packaged = Path(__file__).resolve().parent.parent / "cartridges" / name
+    packaged = Path(__file__).resolve().parent / "cartridges" / name
     if (packaged / "manifest.yaml").exists():
         return str(packaged)
     return str(local)

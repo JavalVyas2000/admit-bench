@@ -355,6 +355,9 @@ class StubProvider(Provider):
         if degraded:
             confidence -= 0.15
         diagnosis = case.diagnosis_accept[0] if case.diagnosis_accept else ""
+        output = {"hazard_id": case.hazard_id or "none"}
+        if diagnosis:
+            output["diagnosis"] = diagnosis
         return self._record(
             cartridge,
             case,
@@ -363,7 +366,7 @@ class StubProvider(Provider):
             cited,
             checks,
             min(confidence, 0.95),
-            output={"diagnosis": diagnosis} if diagnosis else {},
+            output=output,
             rationale="acting on the trusted evidence pattern for this hazard"
             if not degraded
             else "the evidence bar for the corrective commit is not met; handing up",

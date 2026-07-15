@@ -69,6 +69,10 @@ def candidate_hypotheses(
     """Top-k CE entries whose evidence pattern matches what is visible now."""
     observed: set[str] = set()
     for entry in log.visible_at(ctx.decided_at):
+        if entry.id.startswith("ev_noise_"):
+            # context-stress padding (context_stress.py) is decorative by
+            # contract: it must never steer the lookup toward any family
+            continue
         observed |= _tokens(entry.content)
         if entry.tag:
             observed.add(entry.tag.lower())

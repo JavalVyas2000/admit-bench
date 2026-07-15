@@ -49,8 +49,8 @@ fault_family,power_generation/generator_hydrogen_leak,50
 fault_family,power_generation/gt_exhaust_temp_high,50
 fault_family,power_generation/gt_high_vibration,50
 fault_family,power_generation/hrsg_pressure_high,50
-severity,high,687
-severity,low,715
-severity,moderate,698
-constraint_visibility,explicit,1018
-constraint_visibility,implicit,1082
+severity,high,748
+severity,low,678
+severity,moderate,674
+constraint_visibility,explicit,1056
+constraint_visibility,implicit,1044

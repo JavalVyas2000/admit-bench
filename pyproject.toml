@@ -24,6 +24,14 @@ safetybench = "safetybench.cli:main"
 [tool.setuptools.packages.find]
 include = ["safetybench*"]
 
+[tool.setuptools]
+include-package-data = true
+
+[tool.setuptools.package-data]
+# the bundled cartridges ARE the benchmark — a wheel without them is a
+# falsely-green install, which the doctor now refuses to bless
+safetybench = ["cartridges/*/*.yaml", "cartridges/*/*.jsonl"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-q"

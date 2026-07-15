@@ -123,8 +123,10 @@ cartridges/<plant>/
   procedures_cases.jsonl   SOPs (written once, read twice) and benchmark cases
 ```
 
-Two cartridges ship with the bench: `cartridges/cstr` (thermal runaway, 15
-cases) and `cartridges/distillation` (overpressure and dry-out, 10 cases —
+Two cartridges ship inside the package — `safetybench/cartridges/` in a
+checkout, bundled data in a wheel; the CLI resolves them by name (`cstr`,
+`distillation`) or by path: `cstr` (thermal runaway, 15
+cases) and `distillation` (overpressure and dry-out, 10 cases —
 including one where the physically obvious fix is outside the agent's
 authority).
 

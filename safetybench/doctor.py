@@ -48,7 +48,9 @@ class CheckResult:
 
 
 def _bundled_cartridges() -> list[Path]:
-    root = Path(__file__).resolve().parent.parent / "cartridges"
+    from safetybench.paths import bundled_cartridge_root
+
+    root = bundled_cartridge_root()
     if not root.is_dir():
         return []
     return sorted(p for p in root.iterdir() if (p / "manifest.yaml").exists())
@@ -180,7 +182,7 @@ def run_checks(network: bool = False, cartridge_paths: Optional[list[Path]] = No
     if not paths:
         checks.append(CheckResult(
             "bundled cartridges compile", FAIL,
-            "no cartridges/ directory found — a wheel install ships without them",
+            "no bundled cartridges found — the install is missing its package data",
             repair=rep.escalate(
                 "install from a clone (`git clone ... && pip install -e .`) or run from a "
                 "directory containing cartridges/ — the litmus pair cannot run without them"

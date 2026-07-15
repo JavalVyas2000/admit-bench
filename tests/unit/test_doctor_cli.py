@@ -7,7 +7,7 @@ from safetybench.cli import main
 from safetybench.doctor import FAIL, OK, explain, render_checks, run_checks
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-CSTR = os.path.join(REPO, "cartridges", "cstr")
+CSTR = os.path.join(REPO, "safetybench", "cartridges", "cstr")
 
 
 def test_doctor_offline_is_healthy():

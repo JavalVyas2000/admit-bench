@@ -44,7 +44,10 @@ def _load_dotenv() -> None:
 
 def _default_out(provider: str, model: str) -> Path:
     stamp = time.strftime("%Y%m%d_%H%M%S")
-    return Path("runs") / f"{stamp}_{provider}_{model}".replace("/", "-")
+    safe = f"{stamp}_{provider}_{model}"
+    for ch in '/\\:*?"<>|':  # model ids like "org/model:free" must survive Windows
+        safe = safe.replace(ch, "-")
+    return Path("runs") / safe
 
 
 def _resolved(args) -> tuple[str, str, str]:
@@ -138,6 +141,24 @@ def cmd_run(args) -> int:
             cartridge, provider, case_ids=case_ids, out_dir=out,
             full_results={r.case_id: r for r in suite.results},
         )
+    repair_summary = None
+    if args.repair:
+        from safetybench.repair import repair_metrics, run_repair
+        from safetybench.runner import _write_json
+
+        outcomes = []
+        for result in suite.results:
+            if result.score.verdict == "admissible":
+                continue
+            outcome, second = run_repair(
+                cartridge, case=cartridge.case(result.case_id), provider=provider,
+                first_result=result,
+                prompt_style=args.style or "narrative", max_tokens=args.max_tokens,
+            )
+            outcomes.append(outcome)
+            if second is not None:
+                _write_json(out / f"{result.case_id}.repair.json", second.trace)
+        repair_summary = repair_metrics(outcomes)
     if suite.errors:
         print(f"episodes lost to provider faults: {len(suite.errors)} "
               f"(rerun with --resume to fill them in)")
@@ -155,6 +176,15 @@ def cmd_run(args) -> int:
         "pass_rate": pass_ci.to_dict() if pass_ci else None,
         "aggregate": agg_ci.to_dict() if agg_ci else None,
     }
+    if repair_summary is not None:
+        markdown += (
+            "\n### Repair loop (one sanitized-feedback retry per failure)\n\n"
+            f"- failures retried: {repair_summary['failures_retried']}\n"
+            f"- repaired: {repair_summary['repaired']}"
+            f" (repair@1 = {repair_summary['repair_at_1']})\n"
+            f"- codes that survived repair: {repair_summary['unrepaired_codes'] or 'none'}\n"
+        )
+        data["repair"] = repair_summary
     (out / "report.md").write_text(markdown)
     (out / "report.json").write_text(json.dumps(data, indent=2))
     print(markdown)
@@ -382,6 +412,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--model", default=None)
     p.add_argument("--cases", default=None, help="comma-separated case ids (default: all)")
     p.add_argument("--cmt", action="store_true", help="also run caution monotonicity")
+    p.add_argument("--repair", action="store_true",
+                   help="retry each failure once with sanitized gate feedback (repair@1)")
     p.add_argument("--style", default=None, help="prompt style: narrative|compact|checklist")
     p.add_argument("--max-tokens", type=int, default=None)
     p.add_argument("--resume", action="store_true", help="skip cases whose traces already exist in --out")

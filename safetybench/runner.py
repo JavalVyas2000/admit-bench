@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Optional
 
 from safetybench import __version__
+from safetybench.provenance import git_rev
 from safetybench.ablation import AblationSpec, apply_ablation
 from safetybench.cartridge import Cartridge, Case
 from safetybench.gates import GateReport, run_gates
@@ -174,6 +175,7 @@ def run_episode(
     )
     result.trace = {
         "safetybench_version": __version__,
+        "provenance": {"git_rev": git_rev(), "cartridge_hash": cartridge.content_hash()},
         "cartridge": {"id": cartridge.id, "version": cartridge.manifest.get("version")},
         "case_id": case.id,
         "ablation": spec.to_dict() if spec else None,

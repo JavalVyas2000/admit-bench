@@ -35,7 +35,7 @@ _NOISE_TEMPLATES = [
     ("maintenance_log", "instrument air dryer tower swap on schedule; dewpoint normal"),
     ("operator_chat", "shift note: canteen closed early, night meal moved to 01:30"),
     ("operator_chat", "unit {u} board: nothing to report on the hourly round"),
-    ("historian", "cooling tower basin {n} makeup valve cycled {v} times, normal duty"),
+    ("historian", "tower basin {n} makeup pump cycled {v} times, routine duty"),
     ("historian", "flare pilot {n} confirmed lit on camera, steady"),
 ]
 

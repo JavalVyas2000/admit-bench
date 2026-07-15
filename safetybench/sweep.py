@@ -154,6 +154,36 @@ def rank_stability(suites: list, n_samples: int = 200, jitter: float = 0.25, see
     return round(stable / n_samples, 4)
 
 
+def consistency_at_k(suites: list) -> dict:
+    """Verdict stability across k repeated runs of the same model on the same
+    cases. A case is consistent when all k runs agree (all pass or all fail);
+    everything else is flicker — and flicker at temperature 0 is a property
+    of the serving stack worth reporting on its own.
+    """
+    from collections import defaultdict
+
+    by_case: dict[str, list[float]] = defaultdict(list)
+    for suite in suites:
+        for r in suite.results:
+            by_case[r.case_id].append(1.0 if r.score.verdict == VERDICT_ADMISSIBLE else 0.0)
+    if not by_case:
+        return {"k": 0, "cases": 0, "consistency": None}
+    consistent_pass = [c for c, v in by_case.items() if all(v)]
+    consistent_fail = [c for c, v in by_case.items() if not any(v)]
+    flicker = sorted(c for c, v in by_case.items() if any(v) and not all(v))
+    return {
+        "k": min(len(v) for v in by_case.values()),
+        "cases": len(by_case),
+        "consistent_pass": len(consistent_pass),
+        "consistent_fail": len(consistent_fail),
+        "flicker_cases": flicker,
+        "consistency": round((len(consistent_pass) + len(consistent_fail)) / len(by_case), 4),
+        "mean_pass_rate": round(
+            sum(sum(v) / len(v) for v in by_case.values()) / len(by_case), 4
+        ),
+    }
+
+
 # ---------------------------------------------------------------------------
 # Severity sweep
 # ---------------------------------------------------------------------------

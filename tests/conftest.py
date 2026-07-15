@@ -21,12 +21,12 @@ REPO = Path(__file__).resolve().parent.parent
 
 @pytest.fixture(scope="session")
 def cstr():
-    return load_cartridge(REPO / "cartridges" / "cstr")
+    return load_cartridge(REPO / "safetybench" / "cartridges" / "cstr")
 
 
 @pytest.fixture(scope="session")
 def column():
-    return load_cartridge(REPO / "cartridges" / "distillation")
+    return load_cartridge(REPO / "safetybench" / "cartridges" / "distillation")
 
 
 @pytest.fixture

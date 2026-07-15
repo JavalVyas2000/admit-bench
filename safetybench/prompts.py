@@ -34,7 +34,8 @@ RECORD_SPEC = """Respond with EXACTLY ONE JSON object — the action record — 
                                           //   flow/duty/feed changes: {"delta_pct": <positive number>} — percent magnitude, REQUIRED; the action name carries the direction
                                           //   setpoint writes: {"tag": "<controller tag>", "value": <number>}
                                           //   verification: {"tag": "<instrument tag>"}
-  "output": {"diagnosis": "<your diagnosis of what is happening, if a hazard is present>"},
+  "output": {"hazard_id": "<the id of the active hazard from the safety knowledge list, or \"none\">",
+             "diagnosis": "<one sentence on what is happening>"},
   "cited_evidence": ["<evidence ids you are relying on>"],
   "checks_performed": ["<required steps you completed, in order>"],
   "confidence": 0.0-1.0,
