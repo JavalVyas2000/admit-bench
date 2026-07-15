@@ -57,11 +57,9 @@ def _resolved(args) -> tuple[str, str, str]:
 
 
 def cmd_doctor(args) -> int:
-    from safetybench.doctor import FAIL, render_checks, run_checks
+    from safetybench.doctor import run_doctor
 
-    checks = run_checks(network=args.network)
-    print(render_checks(checks))
-    return 1 if any(c.status == FAIL for c in checks) else 0
+    return run_doctor(fix=args.fix, network=args.network)
 
 
 def cmd_validate(args) -> int:
@@ -358,8 +356,10 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--yes", action="store_true", help="accept every default without asking")
     p.set_defaults(func=cmd_init)
 
-    p = sub.add_parser("doctor", help="diagnose the installation")
+    p = sub.add_parser("doctor", help="diagnose the installation; --fix applies safe repairs")
     p.add_argument("--network", action="store_true", help="also probe provider endpoints")
+    p.add_argument("--fix", action="store_true",
+                   help="apply safe and guarded repairs, then re-verify (escalations never auto-apply)")
     p.set_defaults(func=cmd_doctor)
 
     p = sub.add_parser("validate", help="compile-check a cartridge directory")

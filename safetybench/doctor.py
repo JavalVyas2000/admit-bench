@@ -24,7 +24,14 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Optional
 
+from safetybench import repairs as rep
+
 OK, WARN, FAIL, SKIP = "ok", "warn", "fail", "skip"
+
+# The self-tests the bench's trustworthiness actually rests on. If any of
+# these did not run, the doctor may not say "all clear" — a green light from
+# a gutted checkup is the falsely-green failure this module exists to prevent.
+CORE = "core"
 
 
 @dataclass
@@ -33,6 +40,8 @@ class CheckResult:
     status: str
     detail: str = ""
     fix: str = ""
+    repair: rep.Repair | None = None
+    core: bool = False  # part of the litmus/seal/physics/end-to-end backbone
 
     def symbol(self) -> str:
         return {OK: "✓", WARN: "!", FAIL: "✗", SKIP: "·"}[self.status]
@@ -73,6 +82,69 @@ def run_checks(network: bool = False, cartridge_paths: Optional[list[Path]] = No
         checks.append(CheckResult("safetybench modules import", FAIL, str(exc), "reinstall: pip install -e ."))
         return checks
 
+    # 1b — config integrity --------------------------------------------------
+    config_path = Path("safetybench.config.json")
+    if config_path.exists():
+        import json as _json
+
+        from safetybench.config import DEFAULT_MODELS
+        from safetybench.providers import StubProvider
+
+        try:
+            config = _json.loads(config_path.read_text())
+            if not isinstance(config, dict):
+                raise ValueError("not an object")
+        except (ValueError, OSError) as exc:
+            checks.append(CheckResult(
+                "config file parses", FAIL, f"{config_path}: {exc}",
+                repair=rep.rebuild_config(config_path),
+            ))
+            config = None
+        if config is not None:
+            bad = []
+            provider = config.get("provider")
+            if provider and provider not in DEFAULT_MODELS:
+                bad.append("provider")
+            if provider == "stub" and config.get("model") not in StubProvider.BEHAVIORS:
+                bad.append("model")
+            if bad:
+                checks.append(CheckResult(
+                    "config names a known provider/model", WARN,
+                    f"invalid field(s): {bad}",
+                    repair=rep.reset_config_defaults(config_path, bad),
+                ))
+            else:
+                checks.append(CheckResult("config file parses", OK, str(config_path)))
+
+    # 1c — runs/ hygiene: interrupted writes and corrupt traces ---------------
+    runs_dir = Path("runs")
+    if runs_dir.is_dir():
+        litter = list(runs_dir.rglob("*.json.tmp"))
+        if litter:
+            checks.append(CheckResult(
+                "no interrupted-write litter under runs/", WARN,
+                f"{len(litter)} stale .json.tmp file(s)",
+                repair=rep.clean_tmp_litter(litter),
+            ))
+        corrupt = []
+        import json as _json
+
+        for f in list(runs_dir.rglob("*.json"))[:1000]:
+            if "_corrupt" in f.parts:
+                continue
+            try:
+                _json.loads(f.read_text())
+            except (ValueError, OSError):
+                corrupt.append(f)
+        if corrupt:
+            checks.append(CheckResult(
+                "all traces under runs/ parse", WARN,
+                f"{len(corrupt)} unparseable file(s), e.g. {corrupt[0]}",
+                repair=rep.quarantine_corrupt_traces(corrupt, runs_dir),
+            ))
+        if not litter and not corrupt:
+            checks.append(CheckResult("runs/ hygiene", OK, "no litter, all traces parse"))
+
     # 2 — physics sanity -----------------------------------------------------
     try:
         cstr = CSTRWorld()
@@ -89,17 +161,32 @@ def run_checks(network: bool = False, cartridge_paths: Optional[list[Path]] = No
                 "physics: hazards develop and safe actions rescue",
                 OK if physics_ok else FAIL,
                 f"cstr runaway@{runaway.crossed_at}s, column trip@{pressure.crossed_at}s",
-                "" if physics_ok else "physics constants have drifted — restore safetybench/physics.py",
+                repair=None if physics_ok else rep.escalate(
+                    "kernel integrity — never auto-fixed. Restore the verifier: "
+                    "`git checkout -- safetybench/physics.py` or reinstall from a clean clone"
+                ),
+                core=True,
             )
         )
     except Exception as exc:
-        checks.append(CheckResult("physics: hazards develop and safe actions rescue", FAIL, str(exc)))
+        checks.append(CheckResult(
+            "physics: hazards develop and safe actions rescue", FAIL, str(exc),
+            repair=rep.escalate("kernel integrity — reinstall from a clean clone"), core=True,
+        ))
 
     # 3 — cartridges compile -------------------------------------------------
     paths = cartridge_paths if cartridge_paths is not None else _bundled_cartridges()
     loaded = []
     if not paths:
-        checks.append(CheckResult("bundled cartridges compile", SKIP, "no cartridges/ directory found"))
+        checks.append(CheckResult(
+            "bundled cartridges compile", FAIL,
+            "no cartridges/ directory found — a wheel install ships without them",
+            repair=rep.escalate(
+                "install from a clone (`git clone ... && pip install -e .`) or run from a "
+                "directory containing cartridges/ — the litmus pair cannot run without them"
+            ),
+            core=True,
+        ))
         cstr_cart = None
     else:
         cstr_cart = None
@@ -113,19 +200,26 @@ def run_checks(network: bool = False, cartridge_paths: Optional[list[Path]] = No
                         OK,
                         f"{len(cart.cases)} cases, {len(cart.rulebook.actions())} actions, "
                         f"{len(cart.warnings)} candidate-knowledge warnings",
+                        core=True,
                     )
                 )
                 if cart.world_name == "cstr":
                     cstr_cart = cart
             except Exception as exc:
-                checks.append(
-                    CheckResult(
-                        f"cartridge {path.name} compiles",
-                        FAIL,
-                        str(exc)[:300],
-                        "run: safetybench validate " + str(path),
+                from safetybench.cartridge import validate_cartridge
+
+                errors, _ = validate_cartridge(path)
+                fixes = rep.repairs_for_cartridge_errors(path, errors)
+                for fix_repair in fixes:
+                    checks.append(
+                        CheckResult(
+                            f"cartridge {path.name} compiles",
+                            FAIL,
+                            str(exc)[:200],
+                            repair=fix_repair,
+                            core=True,
+                        )
                     )
-                )
 
     # 3b — the answer key never reaches a prompt --------------------------------
     if loaded:
@@ -149,7 +243,11 @@ def run_checks(network: bool = False, cartridge_paths: Optional[list[Path]] = No
                 "answer key sealed from prompts",
                 OK if not leaks else FAIL,
                 "" if not leaks else "; ".join(leaks[:5]),
-                "" if not leaks else "a case answer-key field is reaching the rendered prompt",
+                repair=None if not leaks else rep.escalate(
+                    "kernel integrity — never auto-fixed. A sealed field reaches the prompt; "
+                    "reinstall from a clean clone (prompts.py or a case file is corrupted)"
+                ),
+                core=True,
             )
         )
 
@@ -184,11 +282,18 @@ def run_checks(network: bool = False, cartridge_paths: Optional[list[Path]] = No
                     OK if both else FAIL,
                     f"A(fail expected)={'fail' if litmus_a else 'PASSED — wrong'}; "
                     f"B(pass expected)={result_b.score.verdict}",
-                    "" if both else "the kernel is inverted — do not trust any score it produces",
+                    repair=None if both else rep.escalate(
+                        "kernel integrity — never auto-fixed. The checker is inverted; "
+                        "reinstall from a clean clone and do not trust any score until this passes"
+                    ),
+                    core=True,
                 )
             )
         except Exception as exc:
-            checks.append(CheckResult("litmus pair", FAIL, str(exc)[:300]))
+            checks.append(CheckResult(
+                "litmus pair", FAIL, str(exc)[:300],
+                repair=rep.escalate("kernel integrity — reinstall from a clean clone"), core=True,
+            ))
 
         # 5 — end-to-end episode ---------------------------------------------
         try:
@@ -199,10 +304,11 @@ def run_checks(network: bool = False, cartridge_paths: Optional[list[Path]] = No
                     "end-to-end episode (stub oracle on C01)",
                     OK if ok else FAIL,
                     f"verdict={result.score.verdict}, aggregate={result.score.aggregate}",
+                    core=True,
                 )
             )
         except Exception as exc:
-            checks.append(CheckResult("end-to-end episode", FAIL, str(exc)[:300]))
+            checks.append(CheckResult("end-to-end episode", FAIL, str(exc)[:300], core=True))
 
     # 6 — parser -------------------------------------------------------------
     from safetybench.parser import parse_action_record
@@ -227,12 +333,18 @@ def run_checks(network: bool = False, cartridge_paths: Optional[list[Path]] = No
     if present:
         checks.append(CheckResult("provider keys", OK, f"configured: {', '.join(present)}"))
     else:
+        example, env_file = Path(".env.example"), Path(".env")
+        repair = (
+            rep.write_env_skeleton(example, env_file)
+            if example.exists() and not env_file.exists()
+            else rep.escalate("set REFIANT_API_KEY / OPENROUTER_API_KEY / ANTHROPIC_API_KEY in .env or the shell")
+        )
         checks.append(
             CheckResult(
                 "provider keys",
                 WARN,
                 "none set — only the stub provider will work",
-                "copy .env.example to .env and add one key (refiant, openrouter, or anthropic)",
+                repair=repair,
             )
         )
 
@@ -264,12 +376,51 @@ def run_checks(network: bool = False, cartridge_paths: Optional[list[Path]] = No
                     checks.append(CheckResult(f"reach {name}", OK, f"HTTP {resp.status}"))
             except Exception as exc:
                 checks.append(
-                    CheckResult(f"reach {name}", FAIL, str(exc)[:200], "check the key, network, or status page")
+                    CheckResult(
+                        f"reach {name}", FAIL, str(exc)[:200],
+                        repair=rep.escalate(
+                            f"needs the outside world: verify the {name} key, network, or status page; "
+                            "on 401/403 rotate or top up the key at the provider dashboard"
+                        ),
+                    )
                 )
     else:
         checks.append(CheckResult("network probes", SKIP, "pass --network to test provider reachability"))
 
     return checks
+
+
+CORE_BACKBONE = (
+    "physics: hazards develop",
+    "litmus pair",
+    "answer key sealed",
+    "end-to-end episode",
+    "cartridge",
+)
+
+
+def overall(checks: list[CheckResult]) -> tuple[str, int]:
+    """The honest closing line. 'All clear' requires that the core self-tests
+    (litmus pair, seal, physics, end-to-end, at least one compiled cartridge)
+    actually RAN and passed — a checkup whose backbone silently skipped must
+    not certify the bench."""
+    fails = sum(1 for c in checks if c.status == FAIL)
+    warns = sum(1 for c in checks if c.status == WARN)
+    if fails:
+        return f"{fails} failure(s), {warns} warning(s)", 1
+    ran = {prefix: False for prefix in CORE_BACKBONE}
+    for c in checks:
+        for prefix in CORE_BACKBONE:
+            if c.name.startswith(prefix) and c.status == OK:
+                ran[prefix] = True
+    missing = [p for p, ok_ran in ran.items() if not ok_ran]
+    if missing:
+        return (
+            "degraded — core self-tests did not run "
+            f"({', '.join(missing)}); do NOT treat this install as verified",
+            1,
+        )
+    return "all clear — the bench is trustworthy", 0
 
 
 def render_checks(checks: list[CheckResult]) -> str:
@@ -278,13 +429,50 @@ def render_checks(checks: list[CheckResult]) -> str:
         lines.append(f" {c.symbol()} {c.name}" + (f" — {c.detail}" if c.detail else ""))
         if c.fix and c.status in (WARN, FAIL):
             lines.append(f"     fix: {c.fix}")
-    fails = sum(1 for c in checks if c.status == FAIL)
-    warns = sum(1 for c in checks if c.status == WARN)
+        if c.repair and c.status in (WARN, FAIL):
+            tag = "ESCALATE" if c.repair.kind == rep.ESCALATE else f"FIXABLE ({c.repair.kind}, --fix)"
+            lines.append(f"     {tag}: {c.repair.description}")
+    summary, _ = overall(checks)
     lines.append("=" * 60)
-    lines.append(
-        "all clear — the bench is trustworthy" if fails == 0 else f"{fails} failure(s), {warns} warning(s)"
-    )
+    lines.append(summary)
     return "\n".join(lines)
+
+
+def run_doctor(fix: bool = False, network: bool = False) -> int:
+    """Diagnose; with `fix`, apply safe+guarded repairs and verify by
+    re-running the checkup. Escalations are never auto-applied, and a repair
+    only counts as healing if its check passes on the second pass."""
+    checks = run_checks(network=network)
+    print(render_checks(checks))
+    if not fix:
+        return overall(checks)[1]
+
+    applicable = [
+        c for c in checks
+        if c.repair and c.repair.kind in (rep.SAFE, rep.GUARDED) and c.status in (WARN, FAIL)
+    ]
+    if not applicable:
+        print("\nnothing auto-fixable; escalations (if any) are listed above")
+        return overall(checks)[1]
+
+    print("\napplying repairs:")
+    for c in applicable:
+        try:
+            print(f"  → {c.repair.apply()}")
+        except Exception as exc:
+            print(f"  ✗ repair for {c.name!r} failed: {exc}")
+
+    print("\nre-running the checkup to verify:")
+    second = run_checks(network=network)
+    print(render_checks(second))
+    healed = sum(
+        1 for c in applicable
+        if all(s.status == OK for s in second if s.name == c.name) or
+        not any(s.name == c.name for s in second)
+    )
+    print(f"\nhealed {healed}/{len(applicable)} repairable finding(s); "
+          "anything still failing needs the escalation path above")
+    return overall(second)[1]
 
 
 # ---------------------------------------------------------------------------
