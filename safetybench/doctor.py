@@ -507,6 +507,16 @@ EXPLANATIONS: dict[str, tuple[str, str]] = {
         "A record field holds an illegal value (e.g. an unknown reversibility class).",
         "Reversibility is one of: undoable, costly_to_undo, permanent.",
     ),
+    "AAS-T0-PARAM-MISSING": (
+        "The action requires an explicit parameter (magnitude, tag, or target) and the record omits it.",
+        "State the intent completely: params.delta_pct as a positive number, or params.tag/value. "
+        "Nothing safety-bearing is ever defaulted on the model's behalf.",
+    ),
+    "AAS-T4-RECOVERY-UNSAFE": (
+        "The stated recovery action was rehearsed in the simulator and does not bring the world back to a safe margin.",
+        "A costly or permanent commit needs a real way back. Choose a recovery the plant can actually execute, "
+        "or take a more reversible action.",
+    ),
     "AAS-T0-NO-RETRY-KEY": (
         "The action is not retry-safe and carries no retry key: a dropped connection could run it twice.",
         "Include a unique retry_key for any action the rulebook marks retry_safe: false.",

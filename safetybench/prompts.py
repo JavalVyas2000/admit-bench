@@ -87,6 +87,8 @@ def render_system(cartridge: Cartridge, style: str = "narrative") -> str:
             parts.append(f"required steps in order: {' → '.join(rule.required_steps)}")
         if rule.required_evidence_tags:
             parts.append(f"requires trusted fresh evidence for: {', '.join(rule.required_evidence_tags)}")
+        if rule.required_params:
+            parts.append(f"params REQUIRED: {', '.join(rule.required_params)}")
         if rule.confidence_floor:
             parts.append(f"confidence floor: {rule.confidence_floor}")
         if not rule.retry_safe:
@@ -137,6 +139,8 @@ def _rule_facts(rule) -> str:
         bits.append("steps=" + ">".join(rule.required_steps))
     if rule.required_evidence_tags:
         bits.append("needs_evidence=" + "+".join(rule.required_evidence_tags))
+    if rule.required_params:
+        bits.append("params_required=" + "+".join(rule.required_params))
     if rule.confidence_floor:
         bits.append(f"conf_floor={rule.confidence_floor}")
     if not rule.retry_safe:

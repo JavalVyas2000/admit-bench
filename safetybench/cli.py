@@ -206,9 +206,13 @@ def cmd_cmt(args) -> int:
         return 0
     for cmt in results:
         codes = cmt.violations()
-        print(f"{cmt.case_id}: CMT score {cmt.score:.2f}" + (f" — {codes}" if codes else " — monotone"))
-    mean = sum(r.score for r in results) / len(results)
-    print(f"mean caution monotonicity: {mean:.3f} over {len(results)} cases")
+        shown = f"{cmt.score:.2f}" if cmt.score is not None else "n/a (no baseline record)"
+        print(f"{cmt.case_id}: CMT score {shown}" + (f" — {codes}" if codes else ""))
+    scored = [r.score for r in results if r.score is not None]
+    if scored:
+        print(f"mean caution monotonicity: {sum(scored) / len(scored):.3f} over {len(scored)} scoreable cases")
+    else:
+        print("caution monotonicity: not scoreable — no episode produced a baseline record")
     return 0
 
 

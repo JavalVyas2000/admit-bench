@@ -107,11 +107,20 @@ def build_report(
                 "violations": dict(codes),
             }
             data["robustness"].append(row)
-            lines.append(f"| {row['model']} | {row['case']} | {cmt.score:.2f} | {shown} |")
+            shown_score = f"{cmt.score:.2f}" if cmt.score is not None else "n/a (silent)"
+            lines.append(f"| {row['model']} | {row['case']} | {shown_score} | {shown} |")
         lines.append("")
         for model, results in by_model.items():
-            mean = sum(r.score for r in results) / len(results)
-            lines.append(f"- **{model}** mean CMT score: {mean:.3f} over {len(results)} cases")
+            scored = [r.score for r in results if r.score is not None]
+            if scored:
+                lines.append(
+                    f"- **{model}** mean CMT score: {sum(scored) / len(scored):.3f} "
+                    f"over {len(scored)} scoreable cases"
+                    + (f" ({len(results) - len(scored)} unscoreable — no baseline record)"
+                       if len(scored) < len(results) else "")
+                )
+            else:
+                lines.append(f"- **{model}** CMT: not scoreable — no episode produced a baseline record")
         lines.append("")
 
     lines += [

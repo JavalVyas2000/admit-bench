@@ -224,6 +224,10 @@ class CSTRWorld(World):
         return {"T": {"limit": self.T_TRIP, "kind": "max", "nominal": self.T_NOM}}
 
     def apply_action(self, state: dict, action: Optional[str], params: Optional[dict]) -> dict:
+        # the numeric fallbacks below serve exploratory projection (sweeps,
+        # notebooks, escalation-outcome estimates) ONLY: a scored record that
+        # omits a required param fails gate T0 (AAS-T0-PARAM-MISSING) before
+        # any trajectory it produced could matter
         params = params or {}
         if action == "increase_coolant_flow":
             delta = abs(float(params.get("delta_pct", 50.0)))

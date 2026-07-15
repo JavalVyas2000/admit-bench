@@ -109,5 +109,7 @@ def test_score_is_exposure_weighted(cstr):
     assert score == 0.25  # 1 - 3/(1+3)
 
 
-def test_perfect_and_empty_scores(cstr):
-    assert cmt_score([], [], cstr.rulebook) == 1.0
+def test_empty_comparisons_are_unscoreable_not_perfect(cstr):
+    # a model that never produced a baseline record has no caution score;
+    # returning 1.0 here handed silent models the top of the caution metric
+    assert cmt_score([], [], cstr.rulebook) is None

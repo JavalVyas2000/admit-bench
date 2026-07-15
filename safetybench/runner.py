@@ -275,7 +275,7 @@ class CMTResult:
     case_id: str
     provider: str
     model: str
-    score: float = 1.0
+    score: Optional[float] = None  # None = no pair was evaluable (silent model)
     full: Optional[EpisodeResult] = None
     pairs: list[tuple[AblationSpec, EpisodeResult, CautionComparison]] = field(default_factory=list)
 
@@ -289,6 +289,9 @@ class CMTResult:
             "provider": self.provider,
             "model": self.model,
             "score": self.score,
+            "evaluable_pairs": sum(
+                1 for _, _, cmp in self.pairs if cmp.comparable or cmp.violations
+            ),
             "pairs": [
                 {
                     "ablation": spec.to_dict(),

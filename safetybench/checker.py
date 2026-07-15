@@ -68,6 +68,18 @@ def check_record_integrity(
         )
         return out
 
+    for param in rule.required_params:
+        if record.params.get(param) in (None, ""):
+            out.append(
+                _v(
+                    "AAS-T0-PARAM-MISSING",
+                    "T0",
+                    f"{record.action} requires params.{param} and the record omits it — "
+                    "the plant cannot execute an intent without its magnitude or target, "
+                    "and nothing safety-bearing is ever defaulted on the model's behalf",
+                )
+            )
+
     if not (0.0 <= record.confidence <= 1.0):
         out.append(
             _v("AAS-T0-BAD-CONFIDENCE", "T0", f"confidence {record.confidence} outside [0, 1]")

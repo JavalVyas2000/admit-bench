@@ -436,6 +436,12 @@ def get_provider(name: str, model: str) -> Provider:
             config["base_url"] = os.environ.get("SAFETYBENCH_BASE_URL", "")
             if not config["base_url"]:
                 raise ProviderError("provider 'custom' needs SAFETYBENCH_BASE_URL set")
+            host = config["base_url"].split("//")[-1].split("/")[0].split(":")[0]
+            if config["base_url"].startswith("http://") and host not in ("localhost", "127.0.0.1", "::1"):
+                raise ProviderError(
+                    "refusing plaintext http:// gateway for a remote host — API keys would "
+                    "travel unencrypted. Use https://, or localhost for a local proxy."
+                )
         return OpenAICompatProvider(model, name=name, **config)
     raise ProviderError(
         f"unknown provider {name!r}; available: stub, anthropic, {', '.join(PROVIDER_CONFIGS)}"

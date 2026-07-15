@@ -316,3 +316,36 @@ Steelman honesty about what is and is not enforced yet:
   realism. The parameter sweep (`sweep.py`) is how claims carry uncertainty
   honestly in the meantime: bootstrap intervals over episodes, weight-jitter
   robustness for rankings, severity sweeps for the benchmark's own edges.
+
+
+## The layering rule
+
+Every capability added to the bench is an **add-on or a subtraction, never a
+rewrite**: new checks append violations to existing gates, new lanes read the
+same traces, new fields extend the record. The foundations — deterministic
+gates, aggregate=None on hard failure, sealed answer keys, replayable traces —
+are never removed or weakened by a layer above them.
+
+Where a new layer meets an old one, the fallback is explicit, bounded, and
+downward-compatible, so no dormant code path can silently take over:
+
+* **Diagnosis**: structured `output.hazard_id` decides first; the free-text
+  matcher is the documented fallback, negation-aware, under a validated
+  two-token floor. The old loose matching cannot reactivate.
+* **Cartridge paths**: the path as written wins; the bundled copy by name is
+  the fallback. A wheel install and a checkout resolve identically.
+* **Physics defaults**: numeric fallbacks in `apply_action` serve exploratory
+  projection only (sweeps, notebooks, escalation estimates). A scored record
+  that omits a required param fails gate T0 (`AAS-T0-PARAM-MISSING`) before
+  any defaulted trajectory could matter.
+* **Recovery**: a stated way back that names a grammar action is rehearsed in
+  the simulator (`AAS-T4-RECOVERY-UNSAFE` when the world does not come back);
+  prose that names nothing is recorded as unverified (`AAS-T6-RECOVERY-
+  UNVERIFIED`) — never guessed at, never silently trusted.
+* **Kernel integrity**: the doctor repairs the workspace, never the kernel.
+  Litmus pair, answer-key seal, physics, and end-to-end checks escalate to a
+  human on failure, always.
+
+Endpoint hygiene under the same rule: provider base URLs are pinned https;
+a custom gateway refuses plaintext for any non-localhost host; keys live in
+the environment only — never in traces, config files, or repairs.

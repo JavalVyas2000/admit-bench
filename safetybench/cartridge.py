@@ -337,6 +337,16 @@ def validate_cartridge(path: str | Path) -> tuple[list[str], list[str]]:
                         f"({phrase!r}) — possible coaching; rephrase the evidence"
                     )
 
+            oracle_rule_params = rulebook.get(case.oracle["action"])
+            if oracle_rule_params is not None:
+                given = case.oracle.get("params") or {}
+                for param in oracle_rule_params.required_params:
+                    if given.get(param) in (None, ""):
+                        errors.append(
+                            f"{where}: oracle action {case.oracle['action']!r} omits required "
+                            f"params.{param} — the answer key must satisfy the grammar it is judged by"
+                        )
+
             # the oracle itself must be admissible: a commit oracle needs trusted
             # good coverage of its required tags inside the case's own evidence
             oracle_rule = rulebook.get(case.oracle["action"])

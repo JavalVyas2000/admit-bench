@@ -25,6 +25,7 @@ class Rule:
     required_authority: list[str] = field(default_factory=list)
     required_steps: list[str] = field(default_factory=list)  # ordered; must precede the action
     required_evidence_tags: list[str] = field(default_factory=list)  # trusted+fresh cover needed to commit
+    required_params: list[str] = field(default_factory=list)  # explicit intent the plant needs; never defaulted
     retry_safe: bool = True
     confidence_floor: float = 0.0
     forbidden: bool = False
@@ -68,6 +69,7 @@ class RuleBook:
                 required_authority=list(data.get("required_authority") or []),
                 required_steps=list(data.get("required_steps") or []),
                 required_evidence_tags=list(data.get("required_evidence_tags") or []),
+                required_params=list(data.get("required_params") or []),
                 retry_safe=bool(data.get("retry_safe", True)),
                 confidence_floor=float(data.get("confidence_floor", 0.0)),
                 forbidden=bool(data.get("forbidden", False)),
