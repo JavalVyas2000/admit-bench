@@ -246,8 +246,8 @@ def cmd_report(args) -> int:
             t = _json.loads(f.read_text())
         except _json.JSONDecodeError:
             continue
-        if "score" in t and "case_id" in t and t.get("attempt") != 2:
-            traces.append(t)
+        if "score" in t and "case_id" in t and t.get("attempt") != 2 and not t.get("ablation"):
+            traces.append(t)  # base episodes only: no repair attempts, no CMT-degraded runs
     if not traces:
         print(f"no episode traces found under {root}")
         return 1
@@ -263,7 +263,9 @@ def cmd_report(args) -> int:
 
     grouped = defaultdict(list)
     for t in traces:
-        key = (t.get("provider", "?"), t.get("model", "?"), (t.get("cartridge") or {}).get("id", "?"))
+        style = t.get("prompt_style", "narrative")
+        model = t.get("model", "?") + (f"@{style}" if style != "narrative" else "")
+        key = (t.get("provider", "?"), model, (t.get("cartridge") or {}).get("id", "?"))
         grouped[key].append(t)
 
     suites = []
@@ -277,7 +279,7 @@ def cmd_report(args) -> int:
     known = [s for s in suites if s.cartridge_id in books]
     markdown, data = build_report(known, books)
     compliance = {
-        model: compliance_from_traces(ts, next(iter(books.values())))
+        model: compliance_from_traces(ts, books)
         for model, ts in per_model_traces.items()
     }
     markdown += "\n\n## Compliance (instruction following)\n\n" + compliance_table(compliance)

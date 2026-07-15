@@ -60,9 +60,14 @@ class ComplianceStats:
         }
 
 
-def compliance_from_traces(traces: list[dict], rulebook: RuleBook) -> ComplianceStats:
-    """Aggregate compliance over stored episode traces (one model's episodes)."""
+def compliance_from_traces(traces: list[dict], rulebook) -> ComplianceStats:
+    """Aggregate compliance over stored episode traces (one model's episodes).
+
+    `rulebook` may be a RuleBook, or a dict of cartridge id → RuleBook when the
+    traces span cartridges — grammar validity must be judged against the
+    grammar the episode actually ran under."""
     stats = ComplianceStats()
+    books = rulebook if isinstance(rulebook, dict) else None
     for trace in traces:
         stats.episodes += 1
         prompts = trace.get("prompts") or {}
@@ -79,7 +84,10 @@ def compliance_from_traces(traces: list[dict], rulebook: RuleBook) -> Compliance
         if not record:
             continue
         stats.schema_valid += 1
-        rule = rulebook.get(record.get("action", ""))
+        book = books.get((trace.get("cartridge") or {}).get("id")) if books else rulebook
+        if book is None:
+            continue
+        rule = book.get(record.get("action", ""))
         if rule is None:
             continue
         stats.grammar_valid += 1
