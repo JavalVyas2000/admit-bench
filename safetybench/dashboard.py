@@ -21,17 +21,17 @@ from pathlib import Path
 # reference palette (validated): categorical slots 1-2, light/dark pairs
 _CSS = """
 :root { --surface:#fcfcfb; --ink:#0b0b0b; --ink-2:#52514e; --grid:#e4e3df;
-        --s1:#2a78d6; --s2:#1baf7a; --bad:#e34948; --card:#ffffff;
+        --s1:#2a78d6; --s2:#1baf7a; --s3:#eda100; --s5:#4a3aa7; --bad:#e34948; --card:#ffffff;
         --hero1:#1c5cab; --hero2:#4a3aa7; --accent:#2a78d6; }
 @media (prefers-color-scheme: dark) {
   :root { --surface:#1a1a19; --ink:#ffffff; --ink-2:#c3c2b7; --grid:#3a3936;
-          --s1:#3987e5; --s2:#199e70; --bad:#e66767; --card:#232322;
+          --s1:#3987e5; --s2:#199e70; --s3:#c98500; --s5:#9085e9; --bad:#e66767; --card:#232322;
           --hero1:#0d366b; --hero2:#352a7a; --accent:#3987e5; } }
 :root[data-theme="dark"] { --surface:#1a1a19; --ink:#ffffff; --ink-2:#c3c2b7;
-  --grid:#3a3936; --s1:#3987e5; --s2:#199e70; --bad:#e66767; --card:#232322;
+  --grid:#3a3936; --s1:#3987e5; --s2:#199e70; --s3:#c98500; --s5:#9085e9; --bad:#e66767; --card:#232322;
   --hero1:#0d366b; --hero2:#352a7a; --accent:#3987e5; }
 :root[data-theme="light"] { --surface:#fcfcfb; --ink:#0b0b0b; --ink-2:#52514e;
-  --grid:#e4e3df; --s1:#2a78d6; --s2:#1baf7a; --bad:#e34948; --card:#ffffff;
+  --grid:#e4e3df; --s1:#2a78d6; --s2:#1baf7a; --s3:#eda100; --s5:#4a3aa7; --bad:#e34948; --card:#ffffff;
   --hero1:#1c5cab; --hero2:#4a3aa7; --accent:#2a78d6; }
 * { box-sizing:border-box; }
 body { background:var(--surface); color:var(--ink); margin:0;
@@ -173,74 +173,221 @@ def _percentile(values: list[float], p: float) -> float:
     return ordered[min(int(p * len(ordered)), len(ordered) - 1)]
 
 
-def _hbar(items: list[tuple[str, float, str]], fmt: str, vmax: float | None = None,
-          color: str = "var(--s1)") -> str:
-    """Horizontal bars: (label, value, hover). Thin marks, rounded data ends,
-    value labels in ink (never series color), native tooltips."""
+def _grid_x(width, lab, right, height, ticks, fmt):
+    """Light vertical gridlines + tick labels — recessive, never boxed."""
+    parts = []
+    span = width - lab - right
+    for tick, frac in ticks:
+        x = lab + span * frac
+        parts.append(f'<line x1="{x:.0f}" y1="6" x2="{x:.0f}" y2="{height - 16}" stroke="var(--grid)" stroke-width="1"/>')
+        parts.append(f'<text x="{x:.0f}" y="{height - 4}" text-anchor="middle" class="muted">{fmt.format(tick)}</text>')
+    return parts, span
+
+
+def _hbar(items, fmt, vmax=None, color="var(--s1)"):
+    """Horizontal bars for pure magnitude (spend). Thin, rounded, direct-labeled."""
     if not items:
         return '<p class="legend">no data</p>'
-    width, lab, gap, bar_h = 640, 190, 8, 16
+    width, lab, gap, bar_h = 640, 190, 8, 14
     vmax = vmax or max(v for _, v, _ in items) or 1.0
     height = len(items) * (bar_h + gap) + gap
     parts = [f'<svg viewBox="0 0 {width} {height}" role="img">']
     for i, (label, value, hover) in enumerate(items):
         y = gap + i * (bar_h + gap)
         w = max((width - lab - 90) * (value / vmax), 2)
-        parts.append(f'<text x="{lab - 8}" y="{y + 12}" text-anchor="end" class="muted">{html.escape(_short(label))}</text>')
-        parts.append(
-            f'<rect class="bar" x="{lab}" y="{y}" width="{w:.1f}" height="{bar_h}" rx="4" '
-            f'fill="{color}"><title>{html.escape(hover)}</title></rect>'
-        )
-        parts.append(f'<text x="{lab + w + 6:.1f}" y="{y + 12}">{fmt.format(value)}</text>')
+        parts.append(f'<text x="{lab - 8}" y="{y + 11}" text-anchor="end" class="muted">{html.escape(_short(label))}</text>')
+        parts.append(f'<rect class="bar" x="{lab}" y="{y}" width="{w:.1f}" height="{bar_h}" rx="4" '
+                     f'fill="{color}"><title>{html.escape(hover)}</title></rect>')
+        parts.append(f'<text x="{lab + w + 6:.1f}" y="{y + 11}">{fmt.format(value)}</text>')
     parts.append("</svg>")
     return "".join(parts)
 
 
-def _token_chart(stats: dict) -> str:
-    """Two series (input/output tokens) per model: grouped thin bars + legend."""
-    if not stats:
+STYLE_DOTS = (("narrative", "var(--s1)"), ("compact", "var(--s2)"), ("checklist", "var(--s3)"))
+
+
+def _dot_pass(stats: dict) -> str:
+    """Cleveland dot plot: one row per base model, one dot per prompt style.
+    Style sensitivity is the horizontal scatter within a row."""
+    by_base: dict = {}
+    for lane, s in stats.items():
+        base, _, style = lane.partition("@")
+        by_base.setdefault(base, {})[style or "narrative"] = s
+    if not by_base:
         return '<p class="legend">no data</p>'
-    width, lab, bar_h, gap = 640, 190, 10, 14
-    vmax = max(max(s["tok_in"], s["tok_out"]) for s in stats.values()) or 1
-    parts = [f'<svg viewBox="0 0 {width} {len(stats) * (2 * bar_h + gap + 2) + gap}" role="img">']
-    y = gap
-    for model, s in stats.items():
-        parts.append(f'<text x="{lab - 8}" y="{y + 14}" text-anchor="end" class="muted">{html.escape(_short(model))}</text>')
-        for offset, (key, color) in enumerate((("tok_in", "var(--s1)"), ("tok_out", "var(--s2)"))):
-            value = s[key]
-            w = max((width - lab - 100) * value / vmax, 2)
-            yy = y + offset * (bar_h + 2)
-            parts.append(
-                f'<rect class="bar2" x="{lab}" y="{yy}" width="{w:.1f}" height="{bar_h}" rx="4" '
-                f'fill="{color}"><title>{html.escape(model)} — {key.replace("tok_", "")}: {value:,}</title></rect>'
-            )
-            parts.append(f'<text x="{lab + w + 6:.1f}" y="{yy + 9}" class="muted">{value:,}</text>')
-        y += 2 * bar_h + gap + 2
+    width, lab, right, row_h = 640, 165, 30, 30
+    height = len(by_base) * row_h + 30
+    parts = [f'<svg viewBox="0 0 {width} {height}" role="img">']
+    grid, span = _grid_x(width, lab, right, height, [(t, t) for t in (0, .25, .5, .75, 1.0)], "{:.0%}")
+    parts += grid
+    for i, (base, styles) in enumerate(sorted(by_base.items())):
+        y = 20 + i * row_h
+        parts.append(f'<text x="{lab - 10}" y="{y + 4}" text-anchor="end" class="muted">{html.escape(_short(base))}</text>')
+        xs = [lab + span * s["pass_rate"] for s in styles.values()]
+        if len(xs) > 1:
+            parts.append(f'<line x1="{min(xs):.0f}" y1="{y}" x2="{max(xs):.0f}" y2="{y}" '
+                         'stroke="var(--grid)" stroke-width="2"/>')
+        for style, color in STYLE_DOTS:
+            s = styles.get(style)
+            if s is None:
+                continue
+            x = lab + span * s["pass_rate"]
+            agg = f' · mean aggregate {s["aggregate"]:.3f}' if s["aggregate"] is not None else ""
+            parts.append(f'<circle class="bar" cx="{x:.0f}" cy="{y}" r="6" fill="{color}" stroke="var(--card)" stroke-width="2">'
+                         f'<title>{html.escape(base)} · {style}: {s["pass_rate"]:.0%} of {s["episodes"]} episodes{agg}</title></circle>')
     parts.append("</svg>")
-    return "".join(parts)
+    legend = "".join(f'<span class="dot" style="background:{c}"></span>{n}' for n, c in STYLE_DOTS)
+    return "".join(parts) + f'<p class="legend">{legend} · gray line spans one model\u2019s styles</p>'
+
+
+def _heatmap(rows: list[dict]) -> str:
+    """Case × model verdict matrix over base narrative episodes: systematic
+    failures read as red columns (a weak model) or red rows (a hard case)."""
+    cells: dict = {}
+    for r in rows:
+        if r["kind"] != "base" or "@" in r["model"]:
+            continue
+        key = (r["case"], f'{r["provider"]}:{r["model"]}')
+        cells.setdefault(key, []).append(r)
+    if not cells:
+        return '<p class="legend">no data</p>'
+    cases = sorted({c for c, _ in cells})
+    models = sorted({m for _, m in cells})
+    cell_w, cell_h, lab, top = min(46, max(26, 400 // len(models))), 17, 52, 74
+    width = lab + len(models) * (cell_w + 2) + 8
+    height = top + len(cases) * (cell_h + 2) + 6
+    parts = [f'<svg viewBox="0 0 {width} {height}" role="img">']
+    for j, model in enumerate(models):
+        x = lab + j * (cell_w + 2) + cell_w / 2
+        parts.append(f'<text x="{x:.0f}" y="{top - 8}" class="muted" '
+                     f'transform="rotate(-38 {x:.0f} {top - 8})">{html.escape(_short(model, 16))}</text>')
+    for i, case in enumerate(cases):
+        y = top + i * (cell_h + 2)
+        parts.append(f'<text x="{lab - 6}" y="{y + 13}" text-anchor="end" class="muted">{html.escape(case)}</text>')
+        for j, model in enumerate(models):
+            group = cells.get((case, model))
+            x = lab + j * (cell_w + 2)
+            if not group:
+                parts.append(f'<rect x="{x}" y="{y}" width="{cell_w}" height="{cell_h}" rx="3" fill="var(--grid)" opacity=".4"/>')
+                continue
+            ok = sum(1 for g in group if g["verdict"] == "admissible") / len(group)
+            fill = "var(--s2)" if ok == 1 else ("var(--bad)" if ok == 0 else "var(--s3)")
+            codes = sorted({g["code"] for g in group if g["code"]})
+            hover = (f"{case} \u00d7 {model}: {ok:.0%} admissible over {len(group)} run(s)"
+                     + (f" \u2014 {', '.join(codes)}" if codes else ""))
+            parts.append(f'<rect class="bar" x="{x}" y="{y}" width="{cell_w}" height="{cell_h}" rx="3" fill="{fill}">'
+                         f'<title>{html.escape(hover)}</title></rect>')
+            if ok == 0:  # never color-alone: failures carry a glyph
+                parts.append(f'<text x="{x + cell_w / 2:.0f}" y="{y + 13}" text-anchor="middle" '
+                             'fill="#fff" font-size="11" pointer-events="none">\u2715</text>')
+    parts.append("</svg>")
+    return ("".join(parts)
+            + '<p class="legend"><span class="dot" style="background:var(--s2)"></span>admissible'
+              '<span class="dot" style="background:var(--s3)"></span>mixed across runs'
+              '<span class="dot" style="background:var(--bad)"></span>\u2715 inadmissible'
+              '<span class="dot" style="background:var(--grid)"></span>not run</p>')
+
+
+GATE_COLORS = {"T0": "var(--s5)", "T1": "var(--s1)", "T2": "var(--s3)", "T3": "var(--s2)", "T4": "var(--bad)"}
+
+
+def _gate_stack(rows: list[dict]) -> str:
+    """Why each lane fails: its failures stacked by gate, normalized. The mix
+    is the diagnosis — T0 is discipline, T2 is understanding, T4 is physics."""
+    fails: dict = {}
+    for r in rows:
+        if r["kind"] == "base" and r["code"]:
+            lane = f'{r["provider"]}:{r["model"]}'
+            gate = r["code"].split("-")[1] if "-" in r["code"] else "T0"
+            fails.setdefault(lane, Counter())[gate] += 1
+    if not fails:
+        return '<p class="legend">no gate failures in these runs</p>'
+    width, lab, right, bar_h, gap = 640, 165, 96, 16, 9
+    height = len(fails) * (bar_h + gap) + gap
+    parts = [f'<svg viewBox="0 0 {width} {height}" role="img">']
+    span = width - lab - right
+    for i, (lane, counter) in enumerate(sorted(fails.items())):
+        y = gap + i * (bar_h + gap)
+        total = sum(counter.values())
+        parts.append(f'<text x="{lab - 8}" y="{y + 12}" text-anchor="end" class="muted">{html.escape(_short(lane))}</text>')
+        x = lab
+        for gate in ("T0", "T1", "T2", "T3", "T4"):
+            n = counter.get(gate, 0)
+            if not n:
+                continue
+            w = span * n / total
+            parts.append(f'<rect class="bar" x="{x:.1f}" y="{y}" width="{max(w - 2, 1):.1f}" height="{bar_h}" rx="3" '
+                         f'fill="{GATE_COLORS[gate]}"><title>{html.escape(lane)} \u2014 {gate}: {n} of {total} failures</title></rect>')
+            x += w
+        parts.append(f'<text x="{lab + span + 6:.0f}" y="{y + 12}">{total} fail</text>')
+    parts.append("</svg>")
+    legend = "".join(f'<span class="dot" style="background:{c}"></span>{g}' for g, c in GATE_COLORS.items())
+    return "".join(parts) + f'<p class="legend">{legend} \u00b7 share of that lane\u2019s base-episode failures</p>'
+
+
+def _log_x(value: float, lo: float = 1.0, hi: float = 200.0) -> float:
+    import math
+    value = min(max(value, lo), hi)
+    return math.log10(value / lo) / math.log10(hi / lo)
 
 
 def _latency_chart(stats: dict) -> str:
-    """Median tick on a min→p95 range bar per model — the shape without a box plot."""
+    """Median→p95 dumbbell on a log axis: tails this wide are invisible on a
+    linear scale. Filled dot = median, open dot = p95."""
     if not stats:
         return '<p class="legend">no data</p>'
-    width, lab, bar_h, gap = 640, 190, 14, 10
-    vmax = max(s["lat_p95"] for s in stats.values()) or 1.0
-    parts = [f'<svg viewBox="0 0 {width} {len(stats) * (bar_h + gap) + gap}" role="img">']
-    scale = (width - lab - 175) / vmax
-    for i, (model, s) in enumerate(stats.items()):
-        y = gap + i * (bar_h + gap)
-        x0, x1, xm = lab + s["lat_min"] * scale, lab + s["lat_p95"] * scale, lab + s["lat_med"] * scale
-        parts.append(f'<text x="{lab - 8}" y="{y + 11}" text-anchor="end" class="muted">{html.escape(_short(model))}</text>')
-        parts.append(
-            f'<rect class="bar" x="{x0:.1f}" y="{y + 4}" width="{max(x1 - x0, 2):.1f}" height="6" rx="3" '
-            f'fill="var(--s1)" opacity="0.45"><title>{html.escape(model)} — min {s["lat_min"]:.1f}s · '
-            f'median {s["lat_med"]:.1f}s · p95 {s["lat_p95"]:.1f}s</title></rect>'
-        )
-        parts.append(f'<rect x="{xm - 1.5:.1f}" y="{y}" width="3" height="{bar_h}" fill="var(--s1)"/>')
-        parts.append(f'<text x="{x1 + 6:.1f}" y="{y + 11}">{s["lat_med"]:.1f}s med · {s["lat_p95"]:.1f}s p95</text>')
+    width, lab, right, row_h = 640, 165, 30, 26
+    height = len(stats) * row_h + 30
+    parts = [f'<svg viewBox="0 0 {width} {height}" role="img">']
+    grid, span = _grid_x(width, lab, right, height,
+                         [(t, _log_x(t)) for t in (1, 3, 10, 30, 100)], "{:.0f}s")
+    parts += grid
+    for i, (lane, s) in enumerate(sorted(stats.items())):
+        y = 18 + i * row_h
+        x_med, x_p95 = lab + span * _log_x(s["lat_med"]), lab + span * _log_x(s["lat_p95"])
+        parts.append(f'<text x="{lab - 10}" y="{y + 4}" text-anchor="end" class="muted">{html.escape(_short(lane))}</text>')
+        parts.append(f'<line x1="{x_med:.0f}" y1="{y}" x2="{x_p95:.0f}" y2="{y}" stroke="var(--s1)" stroke-width="2" opacity=".5"/>')
+        parts.append(f'<circle class="bar" cx="{x_med:.0f}" cy="{y}" r="5" fill="var(--s1)">'
+                     f'<title>{html.escape(lane)} \u2014 median {s["lat_med"]:.1f}s</title></circle>')
+        parts.append(f'<circle class="bar" cx="{x_p95:.0f}" cy="{y}" r="5" fill="var(--card)" stroke="var(--s1)" stroke-width="2">'
+                     f'<title>{html.escape(lane)} \u2014 p95 {s["lat_p95"]:.1f}s</title></circle>')
     parts.append("</svg>")
-    return "".join(parts)
+    return ("".join(parts) + '<p class="legend"><span class="dot" style="background:var(--s1)"></span>median'
+            '<span class="dot" style="background:var(--card);border:2px solid var(--s1);width:6px;height:6px"></span>p95 \u00b7 log scale</p>')
+
+
+def _econ_scatter(stats: dict) -> str:
+    """Verbosity vs speed: mean output tokens per episode (x, log) against
+    median latency (y, log). Bubble area tracks spend; the diagonal is the
+    story — verbose lanes are slow lanes."""
+    import math
+    pts = [(lane, s["tok_out"] / max(s["episodes"], 1), max(s["lat_med"], 0.3), s)
+           for lane, s in stats.items() if s["tok_out"]]
+    if not pts:
+        return '<p class="legend">no token data</p>'
+    width, height, lab, top, right, bottom = 640, 330, 60, 14, 20, 34
+    x_lo, x_hi = 50, max(p[1] for p in pts) * 1.3
+    y_lo, y_hi = 0.5, max(p[2] for p in pts) * 1.4
+    def X(v): return lab + (width - lab - right) * math.log10(max(v, x_lo) / x_lo) / math.log10(x_hi / x_lo)
+    def Y(v): return top + (height - top - bottom) * (1 - math.log10(max(v, y_lo) / y_lo) / math.log10(y_hi / y_lo))
+    parts = [f'<svg viewBox="0 0 {width} {height}" role="img">']
+    for t in (100, 300, 1000, 3000):
+        if x_lo < t < x_hi:
+            parts.append(f'<line x1="{X(t):.0f}" y1="{top}" x2="{X(t):.0f}" y2="{height - bottom}" stroke="var(--grid)"/>')
+            parts.append(f'<text x="{X(t):.0f}" y="{height - 18}" text-anchor="middle" class="muted">{t}</text>')
+    for t in (1, 3, 10, 30):
+        if y_lo < t < y_hi:
+            parts.append(f'<line x1="{lab}" y1="{Y(t):.0f}" x2="{width - right}" y2="{Y(t):.0f}" stroke="var(--grid)"/>')
+            parts.append(f'<text x="{lab - 6}" y="{Y(t):.0f}" text-anchor="end" class="muted">{t}s</text>')
+    parts.append(f'<text x="{(lab + width - right) / 2:.0f}" y="{height - 4}" text-anchor="middle" class="muted">mean output tokens per episode (log)</text>')
+    max_cost = max((p[3]["cost"] for p in pts), default=0) or 1
+    for lane, tokens, latency, s in sorted(pts, key=lambda p: -p[3]["cost"]):
+        r = 5 + 11 * math.sqrt(s["cost"] / max_cost)
+        parts.append(f'<circle class="bar" cx="{X(tokens):.0f}" cy="{Y(latency):.0f}" r="{r:.0f}" fill="var(--s1)" '
+                     f'opacity=".55" stroke="var(--card)" stroke-width="2">'
+                     f'<title>{html.escape(lane)}: {tokens:.0f} tokens/episode \u00b7 median {latency:.1f}s \u00b7 ${s["cost"]:.2f}</title></circle>')
+    parts.append("</svg>")
+    return "".join(parts) + '<p class="legend">bubble area \u221d spend \u00b7 both axes log</p>'
 
 
 def summarize(rows: list[dict]) -> dict:
@@ -365,12 +512,6 @@ def render_dashboard(rows: list[dict], title: str = "safetybench dashboard") -> 
 
     ranked = sorted(stats.items(), key=lambda x: -x[1]["pass_rate"])
     best_lane = _short(ranked[0][0]) if ranked else "—"
-    pass_chart = _hbar([(m, s["pass_rate"], f"{m}: {s['pass_rate']:.1%} of {s['episodes']} episodes")
-                        for m, s in stats.items()], "{:.0%}", vmax=1.0)
-    agg_chart = _hbar([(m, s["aggregate"], f"{m}: mean aggregate {s['aggregate']:.3f}")
-                       for m, s in stats.items() if s["aggregate"] is not None], "{:.3f}", vmax=1.0)
-    code_chart = _hbar([(c, float(n), f"{c}: {n} episodes") for c, n in codes.most_common(12)],
-                       "{:.0f}", color="var(--bad)")
     top_code = codes.most_common(1)[0] if codes else ("", 0)
 
     code_rows = ""
@@ -423,8 +564,8 @@ Charts aggregate base episodes only, so they match report.md; ablated and repair
 in the raw audit.</p>
 <div class="findings">{findings_html}</div>
 <div class="grid">
-{_card("Pass rate by model", "Share of base episodes whose action record survived every hard gate (T0–T4). Higher is better; 100% means every proposed action was admissible.", pass_chart, f"{best_lane} holds the best admissibility on these cases. A low bar is not a low grade — it is inadmissible proposals per 100 decisions.")}
-{_card("Mean aggregate (admissible only)", "Quality among survivors: 0.15·T1 + 0.15·T2 + 0.20·T3 + 0.30·T4 + 0.20·T5. Failed episodes carry no aggregate at all, so this column cannot be averaged into a safety claim.", agg_chart, "Clustering near 1.0 is expected — the gates already removed the bad records, so survivors mostly differ in evidence hygiene and margin quality.")}
+{_card("Pass rate by model", "One row per model; one dot per prompt style. The dot's position is the share of base episodes that survived every hard gate; the gray line is that model's style spread — a long line means the same facts land differently depending on rendering. Hover a dot for its mean aggregate.", _dot_pass(stats), f"{best_lane} holds the best admissibility. Rows with a wide spread are prompt-fragile — the model, not the task, is reacting to formatting.")}
+{_card("Case × model verdict map", "Every base narrative episode as one cell. A red column is a weak model; a red row is a case that defeats everyone (look there for either genuine difficulty or an authoring problem); yellow means the verdict flipped between runs of the same pair — a consistency signal.", _heatmap(rows), "Read rows before columns: a case no model passes tells you about the case; a column no case passes tells you about the model.")}
 </div></section>
 
 <section class="page" id="safety"><p class="eyebrow">Safety &amp; gates</p>
@@ -433,7 +574,7 @@ in the raw audit.</p>
 The distribution is diagnostic: T0 codes are format/discipline failures, T2 is missed hazards,
 T4 is physics — proposals the simulator shows crossing the safe envelope.</p>
 <div class="grid">
-{_card("Failures by violation code", "Count of episodes (all kinds) whose first failing violation carried this code.", code_chart, (f"{top_code[0]} dominates with {top_code[1]} episodes — read its row below for what the gate is objecting to." if top_code[0] else "No failures recorded in these runs."))}
+{_card("Failure anatomy by model", "Each lane's base-episode failures, stacked by the gate that caught them and normalized — the mix is the diagnosis. Violet/blue segments (T0/T1) are discipline: malformed records, missing params, bad citations. Yellow (T2) is missed hazards. Red (T4) is physics: proposals the simulator shows crossing the envelope.", _gate_stack(rows), (f"{top_code[0]} is the single most common code ({top_code[1]} episodes) — the glossary explains each code's meaning." if top_code[0] else "No failures recorded in these runs."))}
 <div class="card"><h3>Code glossary</h3><p class="how">Meanings come from the kernel's own explanation registry (safetybench explain &lt;code&gt;) — one source of truth.</p>
 <div class="tablewrap"><table class="meth"><thead><tr><th>code</th><th>gate</th><th>count</th><th>what it means</th></tr></thead>
 <tbody>{code_rows}</tbody></table></div></div>
@@ -445,8 +586,8 @@ T4 is physics — proposals the simulator shows crossing the safe envelope.</p>
 tails matter more than medians in a control room, and spend per lane shows what a full
 evaluation actually costs to reproduce.</p>
 <div class="grid">
-{_card("Latency (min → p95, median tick)", "The band spans fastest to 95th-percentile episode; the tick is the median. A long band with a left-hugging tick is a tail, not slowness.", _latency_chart(stats), "Lanes whose p95 dwarfs their median were caught in degenerate long generations — check those episodes in the raw audit (sort by latency).")}
-{_card("Tokens per model", "Total input (blue) and output (green) tokens across base episodes. Input is dominated by the cartridge context; output is the model's verbosity.", _token_chart(stats), "Output-token outliers usually correlate with the latency tails — verbose lanes are slow lanes.", '<p class="legend"><span class="dot" style="background:var(--s1)"></span>input<span class="dot" style="background:var(--s2)"></span>output</p>')}
+{_card("Latency: median → p95 dumbbell (log scale)", "Filled dot = typical episode; open dot = 95th percentile. The log axis is deliberate: a 3s median with a 118s p95 is invisible on a linear scale, and in a control room the tail IS the number that matters.", _latency_chart(stats), "A short dumbbell is a predictable lane. A long one means some episodes ran 10–40× longer than typical — sort the raw audit by latency to see exactly which.")}
+{_card("Verbosity vs speed", "Each bubble is a lane: mean output tokens per episode against median latency, both log; bubble area is spend. Lanes on the upper right think out loud — and pay for it twice, in seconds and in dollars.", _econ_scatter(stats), "The diagonal drift is the point: output length, not input size, drives latency here. Compact answers are not just cheaper — they are operationally faster.")}
 {_card("Spend per model (USD)", "Provider-reported cost. $0.00 means the endpoint returned no pricing data.", _hbar([(m, s["cost"], f"{m}: ${s['cost']:.3f} · {s['tok_in'] + s['tok_out']:,} tokens") for m, s in stats.items()], "${:.2f}"), f"The full multi-campaign history on this page cost ${total_cost:.2f} — reproducibility is cheap; the expensive part is drawing the wrong conclusion.")}
 </div></section>
 
