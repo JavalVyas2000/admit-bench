@@ -197,14 +197,26 @@ def cmd_run(args) -> int:
 
 
 def cmd_dashboard(args) -> int:
-    from admitbench.dashboard import collect, summarize, write_dashboard
+    from admitbench.dashboard import (
+        collect, collect_layer1, summarize, write_dashboard, write_layer1_dashboard,
+    )
 
-    path = write_dashboard(args.dir, out=args.out)
-    rows = collect(args.dir)
-    stats = summarize(rows)
-    print(f"{len(rows)} episodes across {len(stats)} model×style lanes → {path}")
-    total = sum(r["cost"] for r in rows)
-    print(f"total spend ${total:.2f} · {sum(r['tok_in'] + r['tok_out'] for r in rows):,} tokens")
+    gate_rows = collect(args.dir)
+    if gate_rows:
+        path = write_dashboard(args.dir, out=args.out)
+        stats = summarize(gate_rows)
+        print(f"{len(gate_rows)} gate-based episodes across {len(stats)} model×style lanes → {path}")
+        total = sum(r["cost"] for r in gate_rows)
+        print(f"total spend ${total:.2f} · {sum(r['tok_in'] + r['tok_out'] for r in gate_rows):,} tokens")
+
+    l1_path = write_layer1_dashboard(args.dir)
+    if l1_path:
+        l1 = collect_layer1(args.dir)
+        print(f"{len(l1)} Layer-1 episodes → {l1_path}")
+
+    if not gate_rows and not l1_path:
+        print(f"no episode traces found under {args.dir}")
+        return 1
     return 0
 
 

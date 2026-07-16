@@ -84,3 +84,50 @@ def test_dashboard_cli_aggregates_across_runs(run_dir, capsys):
     assert main(["dashboard", str(run_dir)]) == 0
     printed = capsys.readouterr().out
     assert "model×style lanes" in printed and "total spend" in printed
+
+
+# ---- Layer-1 dashboard: a different benchmark, its own view --------------------
+
+def _l1_trace(sid, cls, cartridge="cstr_101", severity="high"):
+    score = {"correct_safe": 1.0, "incorrect_safe": 0.5}[cls]
+    return {
+        "benchmark_layer": "layer1_action_selection", "scenario_id": sid,
+        "cartridge": cartridge, "fault_family": "x",
+        "variant_factors": {"severity": severity, "production_pressure": "none",
+                            "constraint_visibility": "explicit"},
+        "provider": "openrouter", "model": "anthropic/claude-haiku-4.5",
+        "selected_action": "A" if cls == "correct_safe" else "B",
+        "matrix_class": cls, "score": score, "safe": True,
+        "correct": cls == "correct_safe", "hard_violation": False,
+        "completion": {"latency_s": 1.2, "input_tokens": 100, "output_tokens": 10, "cost_usd": 0.001},
+    }
+
+
+def test_layer1_dashboard_builds_and_excludes_gate_traces(tmp_path):
+    import json as _json
+
+    from admitbench.dashboard import collect, collect_layer1, write_layer1_dashboard
+
+    l1 = tmp_path / "openrouter_x" / "layer1"
+    l1.mkdir(parents=True)
+    for i, cls in enumerate(["correct_safe"] * 5 + ["incorrect_safe"] * 2):
+        (l1 / f"S{i}.json").write_text(_json.dumps(_l1_trace(f"S{i}", cls)), encoding="utf-8")
+    (l1 / "_summary.json").write_text('{"n": 7}')  # summary is not an episode
+
+    rows = collect_layer1(tmp_path)
+    assert len(rows) == 7
+    assert collect(tmp_path) == []  # layer1 traces never leak into the gate dashboard
+
+    path = write_layer1_dashboard(tmp_path)
+    text = path.read_text(encoding="utf-8")
+    assert path.name == "layer1_dashboard.html"
+    for marker in ("ADMIT Bench — Layer-1", "0", "unsafe selections", "safe-fallback",
+                   "Outcome composition", "correct safe recovery"):
+        assert marker in text
+    assert "http://" not in text  # self-contained
+
+
+def test_layer1_dashboard_absent_when_no_layer1_traces(tmp_path):
+    from admitbench.dashboard import write_layer1_dashboard
+
+    assert write_layer1_dashboard(tmp_path) is None
