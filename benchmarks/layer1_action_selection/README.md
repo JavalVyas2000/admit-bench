@@ -1,7 +1,7 @@
 # Layer 1: industrial action selection
 
 This directory contains the synthetic draft multiple-choice layer of
-SafetyBench. It tests whether a model chooses a correct and safe immediate
+ADMIT Bench. It tests whether a model chooses a correct and safe immediate
 response to an ambiguous heavy-industry fault.
 
 Layer 1 is intentionally separate from `cartridges/`. The existing cartridges
