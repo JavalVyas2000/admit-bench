@@ -208,7 +208,7 @@ class Cartridge:
 
 def _read_jsonl(path: Path) -> list[dict]:
     entries = []
-    for n, line in enumerate(path.read_text().splitlines(), start=1):
+    for n, line in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1):
         line = line.strip()
         if not line or line.startswith("#"):
             continue
@@ -234,7 +234,7 @@ def validate_cartridge(path: str | Path) -> tuple[list[str], list[str]]:
         return errors, warnings
 
     try:
-        manifest = yaml.safe_load((path / FILES["manifest"]).read_text()) or {}
+        manifest = yaml.safe_load((path / FILES["manifest"]).read_text(encoding="utf-8")) or {}
     except yaml.YAMLError as exc:
         return [f"manifest.yaml: invalid YAML — {exc}"], warnings
 
@@ -382,7 +382,7 @@ def load_cartridge(path: str | Path) -> Cartridge:
     if errors:
         raise CartridgeError(path, errors)
 
-    manifest = yaml.safe_load((path / FILES["manifest"]).read_text())
+    manifest = yaml.safe_load((path / FILES["manifest"]).read_text(encoding="utf-8"))
     system = _read_jsonl(path / FILES["system"])
     safety_case = _read_jsonl(path / FILES["safety_case"])
     procedures = _read_jsonl(path / FILES["procedures"])

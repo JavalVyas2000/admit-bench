@@ -5,6 +5,12 @@ on:
     branches: [main]
   pull_request:
 
+env:
+  # Windows runners default to cp1252; the code also degrades gracefully
+  # without this (utf-8 pinned file I/O + errors=replace console), but UTF-8
+  # mode keeps the doctor's glyphs intact in CI logs
+  PYTHONUTF8: "1"
+
 jobs:
   test:
     runs-on: ${{ matrix.os }}

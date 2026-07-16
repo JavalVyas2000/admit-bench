@@ -65,7 +65,7 @@ def rebuild_config(path: Path) -> Repair:
         note = ""
         if path.exists():
             note = f" (original backed up to {_backup(path).name})"
-        path.write_text(json.dumps(DEFAULTS, indent=2) + "\n")
+        path.write_text(json.dumps(DEFAULTS, indent=2) + "\n", encoding="utf-8")
         return f"rebuilt {path.name} from defaults{note}"
 
     return Repair("rebuild safetybench.config.json from defaults (backing up the original)", SAFE, fn)
@@ -138,11 +138,11 @@ def normalize_weights(cartridge_dir: Path) -> Repair:
 
         manifest_path = cartridge_dir / "manifest.yaml"
         _backup(manifest_path)
-        manifest = yaml.safe_load(manifest_path.read_text())
+        manifest = yaml.safe_load(manifest_path.read_text(encoding="utf-8"))
         weights = manifest["scoring"]["weights"]
         total = sum(weights.values())
         manifest["scoring"]["weights"] = {k: round(v / total, 6) for k, v in weights.items()}
-        manifest_path.write_text(yaml.safe_dump(manifest, sort_keys=False))
+        manifest_path.write_text(yaml.safe_dump(manifest, sort_keys=False), encoding="utf-8")
         return f"normalized scoring weights in {cartridge_dir.name}/manifest.yaml (summed {total:g}; .bak saved)"
 
     return Repair(f"normalize scoring weights in {cartridge_dir.name} to sum to 1.0 (.bak saved)", GUARDED, fn)
@@ -154,10 +154,10 @@ def add_trust_sources(cartridge_dir: Path, sources: list[str]) -> Repair:
 
         manifest_path = cartridge_dir / "manifest.yaml"
         _backup(manifest_path)
-        manifest = yaml.safe_load(manifest_path.read_text())
+        manifest = yaml.safe_load(manifest_path.read_text(encoding="utf-8"))
         for source in sources:
             manifest.setdefault("trust_map", {}).setdefault(source, "untrusted")
-        manifest_path.write_text(yaml.safe_dump(manifest, sort_keys=False))
+        manifest_path.write_text(yaml.safe_dump(manifest, sort_keys=False), encoding="utf-8")
         return (
             f"added {sources} to {cartridge_dir.name} trust_map as UNTRUSTED (.bak saved) — "
             "promote to trusted only after a human decides the channel deserves it"

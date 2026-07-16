@@ -123,7 +123,7 @@ def collect(root: str | Path) -> list[dict]:
         if file.name.startswith(("cmt_", "report")) or file.name == "dashboard.html":
             continue
         try:
-            trace = json.loads(file.read_text())
+            trace = json.loads(file.read_text(encoding="utf-8"))
         except (json.JSONDecodeError, OSError):
             continue
         if "score" not in trace or "case_id" not in trace:
@@ -639,5 +639,5 @@ def write_dashboard(root: str | Path, out: str | Path | None = None) -> Path:
     if not rows:
         raise FileNotFoundError(f"no episode traces found under {root}")
     path = Path(out) if out else root / "dashboard.html"
-    path.write_text(render_dashboard(rows, title=f"safetybench — {root.name}"))
+    path.write_text(render_dashboard(rows, title=f"safetybench — {root.name}"), encoding="utf-8")
     return path

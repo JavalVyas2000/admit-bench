@@ -93,7 +93,7 @@ def run_checks(network: bool = False, cartridge_paths: Optional[list[Path]] = No
         from safetybench.providers import StubProvider
 
         try:
-            config = _json.loads(config_path.read_text())
+            config = _json.loads(config_path.read_text(encoding="utf-8"))
             if not isinstance(config, dict):
                 raise ValueError("not an object")
         except (ValueError, OSError) as exc:
@@ -135,7 +135,7 @@ def run_checks(network: bool = False, cartridge_paths: Optional[list[Path]] = No
             if "_corrupt" in f.parts:
                 continue
             try:
-                _json.loads(f.read_text())
+                _json.loads(f.read_text(encoding="utf-8"))
             except (ValueError, OSError):
                 corrupt.append(f)
         if corrupt:
@@ -355,7 +355,7 @@ def run_checks(network: bool = False, cartridge_paths: Optional[list[Path]] = No
         runs = Path("runs")
         runs.mkdir(exist_ok=True)
         probe = runs / ".doctor_probe"
-        probe.write_text("ok")
+        probe.write_text("ok", encoding="utf-8")
         probe.unlink()
         checks.append(CheckResult("runs/ directory writable", OK))
     except OSError as exc:

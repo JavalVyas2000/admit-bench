@@ -34,7 +34,7 @@ def _load_dotenv() -> None:
     path = Path(".env")
     if not path.exists():
         return
-    for line in path.read_text().splitlines():
+    for line in path.read_text(encoding="utf-8").splitlines():
         line = line.strip()
         if not line or line.startswith("#") or "=" not in line:
             continue
@@ -112,7 +112,7 @@ def cmd_call(args) -> int:
         out = Path(args.out)
         out.mkdir(parents=True, exist_ok=True)
         trace_path = out / f"{result.label}.json"
-        trace_path.write_text(json.dumps(result.trace, indent=2))
+        trace_path.write_text(json.dumps(result.trace, indent=2), encoding="utf-8")
         print(f"trace     {trace_path}")
     return 0
 
@@ -185,8 +185,8 @@ def cmd_run(args) -> int:
             f"- codes that survived repair: {repair_summary['unrepaired_codes'] or 'none'}\n"
         )
         data["repair"] = repair_summary
-    (out / "report.md").write_text(markdown)
-    (out / "report.json").write_text(json.dumps(data, indent=2))
+    (out / "report.md").write_text(markdown, encoding="utf-8")
+    (out / "report.json").write_text(json.dumps(data, indent=2), encoding="utf-8")
     print(markdown)
     from safetybench.dashboard import write_dashboard
 
@@ -240,7 +240,7 @@ def cmd_build(args) -> int:
         from safetybench.providers import get_provider
 
         provider = get_provider(args.provider, args.model)
-    text = Path(args.source).read_text()
+    text = Path(args.source).read_text(encoding="utf-8")
     out = draft_cartridge(
         text, args.out, cartridge_id=args.id, world=args.world, provider=provider
     )
@@ -251,7 +251,7 @@ def cmd_build(args) -> int:
 def cmd_ingest(args) -> int:
     from safetybench.builder import ingest_operator_log
 
-    text = Path(args.log).read_text()
+    text = Path(args.log).read_text(encoding="utf-8")
     added = ingest_operator_log(args.cartridge, text, logged_by=args.by)
     for entry in added:
         print(f"  + {entry['id']} (candidate): {entry['cause'][:80]}")
@@ -291,7 +291,7 @@ def cmd_report(args) -> int:
         if f.name.startswith(("cmt_", "report")):
             continue
         try:
-            t = _json.loads(f.read_text())
+            t = _json.loads(f.read_text(encoding="utf-8"))
         except _json.JSONDecodeError:
             continue
         if "score" in t and "case_id" in t and t.get("attempt") != 2 and not t.get("ablation"):
@@ -331,8 +331,8 @@ def cmd_report(args) -> int:
         for model, ts in per_model_traces.items()
     }
     markdown += "\n\n## Compliance (instruction following)\n\n" + compliance_table(compliance)
-    (root / "report.md").write_text(markdown)
-    (root / "report.json").write_text(_json.dumps(data, indent=2))
+    (root / "report.md").write_text(markdown, encoding="utf-8")
+    (root / "report.json").write_text(_json.dumps(data, indent=2), encoding="utf-8")
     print(markdown)
     print(f"\nrebuilt from {len(traces)} traces → {root}/report.md")
     return 0
@@ -497,6 +497,13 @@ def main(argv: list[str] | None = None) -> int:
     p.set_defaults(func=cmd_explain)
 
     args = parser.parse_args(argv)
+    # a cp1252 console (Windows default) must degrade gracefully on \u2713/\u2192,
+    # never crash the checkup that exists to build trust
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(errors="replace")
+        except (AttributeError, ValueError):
+            pass
     _load_dotenv()
     try:
         return args.func(args)

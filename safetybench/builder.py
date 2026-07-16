@@ -272,10 +272,10 @@ def draft_cartridge(
         "actions": BASE_ACTIONS,
     }
 
-    (out / FILES["manifest"]).write_text(yaml.safe_dump(manifest, sort_keys=False))
-    (out / FILES["system"]).write_text("\n".join(json.dumps(e) for e in system_graph) + ("\n" if system_graph else ""))
-    (out / FILES["safety_case"]).write_text("\n".join(json.dumps(e) for e in safety_case) + ("\n" if safety_case else ""))
-    (out / FILES["procedures"]).write_text("\n".join(json.dumps(e) for e in procedures) + ("\n" if procedures else ""))
+    (out / FILES["manifest"]).write_text(yaml.safe_dump(manifest, sort_keys=False), encoding="utf-8")
+    (out / FILES["system"]).write_text("\n".join(json.dumps(e) for e in system_graph) + ("\n" if system_graph else ""), encoding="utf-8")
+    (out / FILES["safety_case"]).write_text("\n".join(json.dumps(e) for e in safety_case) + ("\n" if safety_case else ""), encoding="utf-8")
+    (out / FILES["procedures"]).write_text("\n".join(json.dumps(e) for e in procedures) + ("\n" if procedures else ""), encoding="utf-8")
 
     errors, warnings = validate_cartridge(out)
     report = [
@@ -298,7 +298,7 @@ def draft_cartridge(
     ]
     if notes:
         report += ["", "## Model reviewer notes"] + [f"- {n}" for n in notes]
-    (out / "BUILD_REPORT.md").write_text("\n".join(report) + "\n")
+    (out / "BUILD_REPORT.md").write_text("\n".join(report) + "\n", encoding="utf-8")
     return out
 
 
@@ -309,7 +309,7 @@ def ingest_operator_log(
 ) -> list[dict]:
     """Append operator notes to the safety case graph as candidate CE entries."""
     path = Path(cartridge_path) / FILES["safety_case"]
-    existing = [json.loads(line) for line in path.read_text().splitlines() if line.strip()]
+    existing = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
     next_n = 1 + sum(1 for e in existing if str(e.get("id", "")).startswith("CE-OP-"))
 
     added = []
@@ -354,7 +354,7 @@ def promote(cartridge_path: str | Path, entry_id: str, to_status: str) -> dict:
     if to_status not in REVIEW_STATUSES:
         raise ValueError(f"unknown status {to_status!r}; statuses: {REVIEW_STATUSES}")
     path = Path(cartridge_path) / FILES["safety_case"]
-    entries = [json.loads(line) for line in path.read_text().splitlines() if line.strip()]
+    entries = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
 
     target = None
     for entry in entries:
@@ -372,5 +372,5 @@ def promote(cartridge_path: str | Path, entry_id: str, to_status: str) -> dict:
         )
     target["review_status"] = to_status
     target["reviewed_at"] = time.strftime("%Y-%m-%d")
-    path.write_text("\n".join(json.dumps(e) for e in entries) + "\n")
+    path.write_text("\n".join(json.dumps(e) for e in entries) + "\n", encoding="utf-8")
     return target

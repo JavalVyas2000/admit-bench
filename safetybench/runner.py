@@ -53,7 +53,7 @@ def _write_json(path: Path, data: dict) -> None:
     """Atomic write: a kill mid-write must not leave truncated JSON in a run dir."""
     import os
     tmp = path.with_suffix(path.suffix + ".tmp")
-    tmp.write_text(json.dumps(data, indent=2))
+    tmp.write_text(json.dumps(data, indent=2), encoding="utf-8")
     os.replace(tmp, path)
 
 
@@ -247,7 +247,7 @@ def run_suite(
         trace_path = directory / f"{case.id}.json" if directory else None
         if resume and trace_path and trace_path.exists():
             try:
-                suite.results.append(_result_from_trace(json.loads(trace_path.read_text())))
+                suite.results.append(_result_from_trace(json.loads(trace_path.read_text(encoding="utf-8"))))
                 suite.skipped += 1
                 continue
             except (json.JSONDecodeError, KeyError):

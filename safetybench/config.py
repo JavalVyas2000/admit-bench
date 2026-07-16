@@ -35,7 +35,7 @@ def load_config(directory: str | Path | None = None) -> dict:
     if not path.exists():
         return {}
     try:
-        data = json.loads(path.read_text())
+        data = json.loads(path.read_text(encoding="utf-8"))
         return data if isinstance(data, dict) else {}
     except json.JSONDecodeError:
         return {}
@@ -43,7 +43,7 @@ def load_config(directory: str | Path | None = None) -> dict:
 
 def save_config(config: dict, directory: str | Path | None = None) -> Path:
     path = config_path(directory)
-    path.write_text(json.dumps(config, indent=2) + "\n")
+    path.write_text(json.dumps(config, indent=2) + "\n", encoding="utf-8")
     return path
 
 
