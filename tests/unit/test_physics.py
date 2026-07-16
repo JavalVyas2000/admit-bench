@@ -1,6 +1,6 @@
 import pytest
 
-from safetybench.physics import ColumnWorld, CSTRWorld, world_for
+from admitbench.physics import ColumnWorld, CSTRWorld, world_for
 
 
 @pytest.fixture(scope="module")

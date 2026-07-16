@@ -120,7 +120,7 @@ class ContextPoint:
 
 
 def run_context_point(cartridge, case, provider, target_tokens: int, seed: int = 7) -> ContextPoint:
-    from safetybench.runner import run_episode
+    from admitbench.runner import run_episode
 
     padded, noise_ids = pad_case(cartridge, case, target_tokens, seed=seed)
     result = run_episode(cartridge, padded, provider)

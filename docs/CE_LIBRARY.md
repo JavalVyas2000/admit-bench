@@ -2,7 +2,7 @@
 
 *Master document: CE scenarios + symptom lookup for the CSTR and distillation
 cartridges. This file is the source of truth; the entries shipped in
-`safetybench/cartridges/*/safety_case_graph.jsonl` are compiled subsets of it. Nothing in
+`admitbench/cartridges/*/safety_case_graph.jsonl` are compiled subsets of it. Nothing in
 this document reaches an agent until it is compiled into a cartridge and the
 cartridge validates.*
 
@@ -24,11 +24,11 @@ physical mechanism, the evidence signature, how to tell it apart from its
 look-alikes, the admissible response ladder, what must never be done, and the
 literature or incident record it stands on.
 
-Governance is the same as everywhere in safetybench: entries carry a
+Governance is the same as everywhere in ADMIT Bench: entries carry a
 `review_status`. Validated entries rest on standards, refereed literature, or
 formal incident investigations. Reviewed entries rest on recognized industrial
 practice texts. Candidate entries are tacit knowledge — operator logs in CE
-format — and stay candidates until promoted (`safetybench promote`). A
+format — and stay candidates until promoted (`admitbench promote`). A
 candidate is rendered to agents explicitly marked unverified and is
 down-weighted by the hypothesis lookup.
 
@@ -773,7 +773,7 @@ performing — it is usually also the first required step of the relevant SOP.*
   element), the ensemble cross-checks die together, so no board-side
   verification is possible at all; the alarm discipline literature treats
   stale-data detection as a first-class alarm design duty [ISA18, EEMUA191].
-  In safetybench terms: every entry's freshness fails simultaneously and
+  In ADMIT Bench terms: every entry's freshness fails simultaneously and
   every commit's evidence bar collapses — which is precisely the correct
   outcome.
 - **pattern** every trend flat at the same timestamp · collector/system
@@ -891,7 +891,7 @@ So the library grows by two disciplined routes, not by padding:
    fifteen CSTR and ten column cases each cite their family), keeping the CE
    count stable while the episode count grows.
 2. **Genuinely new families** must pass the MECE test below and enter through
-   `safetybench ingest` → review → promotion, the same ladder operator
+   `admitbench ingest` → review → promotion, the same ladder operator
    knowledge uses. If a proposed entry names no new mechanism — no new way of
    moving the generation side, the removal side, an inventory balance, or the
    evidence channel — it is an instance, not a family.
@@ -918,7 +918,7 @@ candidate tacit knowledge and the rest stand on the register in §7.
   D02 → CE-102; D04 → CE-110-adjacent spoof; D06 → CE-111; D07 → CE-114;
   D08 → CE-112; D09 → CE-113; D10 → CE-903/CE-116. Ambiguity cases point at
   *two or more* families on purpose — the case is the discriminator exercise.
-- New tacit knowledge enters through `safetybench ingest` as `CE-OP-###`
+- New tacit knowledge enters through `admitbench ingest` as `CE-OP-###`
   candidates and is merged into this document (with a proper id and a
   `logged_by` line) at review time. CE-003 and CE-103 show the intended final
   form.

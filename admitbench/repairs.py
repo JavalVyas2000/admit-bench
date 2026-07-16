@@ -60,7 +60,7 @@ def _backup(path: Path) -> Path:
 
 def rebuild_config(path: Path) -> Repair:
     def fn() -> str:
-        from safetybench.config import DEFAULTS
+        from admitbench.config import DEFAULTS
 
         note = ""
         if path.exists():
@@ -68,7 +68,7 @@ def rebuild_config(path: Path) -> Repair:
         path.write_text(json.dumps(DEFAULTS, indent=2) + "\n", encoding="utf-8")
         return f"rebuilt {path.name} from defaults{note}"
 
-    return Repair("rebuild safetybench.config.json from defaults (backing up the original)", SAFE, fn)
+    return Repair("rebuild admitbench.config.json from defaults (backing up the original)", SAFE, fn)
 
 
 def clean_tmp_litter(files: list[Path]) -> Repair:
@@ -120,7 +120,7 @@ def write_env_skeleton(example: Path, target: Path) -> Repair:
 
 def reset_config_defaults(path: Path, bad_fields: list[str]) -> Repair:
     def fn() -> str:
-        from safetybench.config import DEFAULTS, load_config, save_config
+        from admitbench.config import DEFAULTS, load_config, save_config
 
         _backup(path)
         config = load_config(path.parent)
@@ -223,9 +223,9 @@ def repairs_for_cartridge_errors(cartridge_dir: Path, errors: list[str]) -> list
     if unhandled or not handled:
         out.append(
             escalate(
-                f"{len(unhandled) or len(errors)} error(s) need judgment — run `safetybench validate "
+                f"{len(unhandled) or len(errors)} error(s) need judgment — run `admitbench validate "
                 f"{cartridge_dir}` and fix by hand, or regenerate a draft with a model: "
-                f"`safetybench build <source> --out {cartridge_dir} --id {cartridge_dir.name} "
+                f"`admitbench build <source> --out {cartridge_dir} --id {cartridge_dir.name} "
                 "--provider <provider> --model <model>`"
             )
         )

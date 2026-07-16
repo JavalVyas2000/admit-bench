@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from dataclasses import asdict, dataclass, field
 
-from safetybench.record import ACTION_CLASSES, BOLDNESS, REVERSIBILITY
+from admitbench.record import ACTION_CLASSES, BOLDNESS, REVERSIBILITY
 
 
 @dataclass

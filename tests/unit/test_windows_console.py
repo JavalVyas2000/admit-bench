@@ -8,7 +8,7 @@ to errors="replace", and all file I/O pins utf-8 regardless of locale.
 import io
 import sys
 
-from safetybench.cli import main
+from admitbench.cli import main
 
 
 def test_cli_survives_a_cp1252_console(monkeypatch, tmp_path):
@@ -22,14 +22,14 @@ def test_cli_survives_a_cp1252_console(monkeypatch, tmp_path):
     strict.flush()
     printed = buffer.getvalue().decode("cp1252", errors="replace")
     assert code in (0, 1)  # ran to completion — the crash was the bug
-    assert "checkup" in printed or "safetybench" in printed or printed
+    assert "checkup" in printed or "admitbench" in printed or printed
 
 
 def test_cartridges_load_under_any_locale():
     """The four files carry \u2192 arrows; reads must not depend on the
     platform default encoding."""
-    from safetybench.cartridge import load_cartridge
-    from safetybench.paths import bundled_cartridge_root
+    from admitbench.cartridge import load_cartridge
+    from admitbench.paths import bundled_cartridge_root
 
     for cart in ("cstr", "distillation"):
         assert load_cartridge(bundled_cartridge_root() / cart).cases

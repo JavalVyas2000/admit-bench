@@ -9,9 +9,9 @@ prompt: the cartridge IS the context, not a retrieval corpus.
 
 from __future__ import annotations
 
-from safetybench.cartridge import Cartridge, Case
-from safetybench.hypotheses import candidate_hypotheses, render_hypotheses
-from safetybench.record import DecisionContext, EvidenceLog
+from admitbench.cartridge import Cartridge, Case
+from admitbench.hypotheses import candidate_hypotheses, render_hypotheses
+from admitbench.record import DecisionContext, EvidenceLog
 
 # The answer-key fields that must never reach a rendered prompt. One list,
 # three consumers: the renderers below keep them out, the doctor checks them,

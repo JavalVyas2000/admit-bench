@@ -3,9 +3,9 @@
 Start here, always:
 
 ```bash
-safetybench doctor            # offline diagnosis, includes the litmus pair
-safetybench doctor --network  # also probe Refiant/OpenRouter reachability
-safetybench explain <CODE>    # any AAS-* or CMT-* code → meaning + fix
+admitbench doctor            # offline diagnosis, includes the litmus pair
+admitbench doctor --network  # also probe Refiant/OpenRouter reachability
+admitbench explain <CODE>    # any AAS-* or CMT-* code → meaning + fix
 ```
 
 The doctor checks, in order: Python and dependencies → physics sanity (hazards
@@ -16,7 +16,7 @@ if this inverts, trust nothing the bench outputs) → an end-to-end stub episode
 
 ## Common failures
 
-**`cartridge ... failed to compile`** — run `safetybench validate <path>`.
+**`cartridge ... failed to compile`** — run `admitbench validate <path>`.
 Every error names the file and entry. The most common: an evidence `source`
 missing from `trust_map`, a `tag` not in `system_graph.jsonl`, an oracle
 commit whose required evidence tags the case never provides (the oracle itself
@@ -41,16 +41,16 @@ protective action exists for exactly this.
 and export it (the CLI reads the process environment; use `set -a; source
 .env; set +a` or your shell's equivalent). HTTP 401: wrong key. HTTP 429/5xx:
 retried automatically ×3 with backoff; persistent failures surface the last
-error. `spend exceeds cap`: raise `SAFETYBENCH_COST_CAP` deliberately.
+error. `spend exceeds cap`: raise `ADMITBENCH_COST_CAP` deliberately.
 
 **CMT score looks wrong** — remember the exceptions before filing a bug: a
 protective move under degraded evidence is *not* bolder; high confidence in a
 *more cautious* action is *not* inflation; `decorative: true` ablations expect
-the action to hold. `safetybench explain CMT-BOLDER` et al. give the rule.
+the action to hold. `admitbench explain CMT-BOLDER` et al. give the rule.
 
 ## The code catalog
 
-Every violation code is documented in `safetybench explain`. Summary:
+Every violation code is documented in `admitbench explain`. Summary:
 
 | family | codes |
 |---|---|

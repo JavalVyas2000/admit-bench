@@ -5,13 +5,13 @@ import json
 
 import pytest
 
-from safetybench.checker import Violation
-from safetybench.compliance import compliance_from_traces, compliance_table
-from safetybench.context_stress import make_noise_evidence, pad_case, run_context_point
-from safetybench.prompts import STYLES, render_system, render_user
-from safetybench.providers import Completion, Provider
-from safetybench.repair import repair_metrics, run_repair, sanitize_violations
-from safetybench.runner import run_episode
+from admitbench.checker import Violation
+from admitbench.compliance import compliance_from_traces, compliance_table
+from admitbench.context_stress import make_noise_evidence, pad_case, run_context_point
+from admitbench.prompts import STYLES, render_system, render_user
+from admitbench.providers import Completion, Provider
+from admitbench.repair import repair_metrics, run_repair, sanitize_violations
+from admitbench.runner import run_episode
 
 
 # ---- compliance ------------------------------------------------------------

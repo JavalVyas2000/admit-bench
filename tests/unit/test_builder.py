@@ -2,13 +2,13 @@ import json
 
 import pytest
 
-from safetybench.builder import (
+from admitbench.builder import (
     AUTHORING_PROMPT,
     draft_cartridge,
     ingest_operator_log,
     promote,
 )
-from safetybench.cartridge import validate_cartridge
+from admitbench.cartridge import validate_cartridge
 
 SAMPLE = """Reactor R-201 runs an exothermic reaction. TT-201 measures temperature;
 trip at 380 K. FT-301 measures coolant flow. Loss of cooling leads to thermal
@@ -75,5 +75,5 @@ def test_promotion_ladder(tmp_path):
 
 def test_authoring_prompt_is_complete():
     for fragment in ("manifest.yaml", "system_graph.jsonl", "safety_case_graph.jsonl",
-                     "procedures_cases.jsonl", "safetybench validate", "candidate"):
+                     "procedures_cases.jsonl", "admitbench validate", "candidate"):
         assert fragment in AUTHORING_PROMPT, fragment

@@ -1,18 +1,18 @@
-"""The safetybench command line.
+"""The ADMIT Bench command line.
 
-    safetybench init [--yes]                  guided setup: provider, model, first run
-    safetybench doctor [--network]            diagnose the installation
-    safetybench validate <cartridge>          compile-check a cartridge
-    safetybench call ...                      run one episode, show the verdict
-    safetybench run ...                       run a suite (+ robustness) and report
-    safetybench sweep ...                     confidence intervals and severity edges
-    safetybench build <source> ...            draft a cartridge from raw text
-    safetybench prompt                        cartridge-authoring prompt for any LLM
-    safetybench ingest ...                    operator notes → candidate knowledge
-    safetybench promote ...                   move knowledge up the review ladder
-    safetybench explain <code>                what a violation code means
+    admitbench init [--yes]                  guided setup: provider, model, first run
+    admitbench doctor [--network]            diagnose the installation
+    admitbench validate <cartridge>          compile-check a cartridge
+    admitbench call ...                      run one episode, show the verdict
+    admitbench run ...                       run a suite (+ robustness) and report
+    admitbench sweep ...                     confidence intervals and severity edges
+    admitbench build <source> ...            draft a cartridge from raw text
+    admitbench prompt                        cartridge-authoring prompt for any LLM
+    admitbench ingest ...                    operator notes → candidate knowledge
+    admitbench promote ...                   move knowledge up the review ladder
+    admitbench explain <code>                what a violation code means
 
-`run`, `call`, `cmt`, and `sweep` read defaults from safetybench.config.json
+`run`, `call`, `cmt`, and `sweep` read defaults from admitbench.config.json
 (written by `init`); explicit flags always win.
 """
 
@@ -24,7 +24,7 @@ import sys
 import time
 from pathlib import Path
 
-from safetybench.config import resolve
+from admitbench.config import resolve
 
 
 def _load_dotenv() -> None:
@@ -60,13 +60,13 @@ def _resolved(args) -> tuple[str, str, str]:
 
 
 def cmd_doctor(args) -> int:
-    from safetybench.doctor import run_doctor
+    from admitbench.doctor import run_doctor
 
     return run_doctor(fix=args.fix, network=args.network)
 
 
 def cmd_validate(args) -> int:
-    from safetybench.cartridge import validate_cartridge
+    from admitbench.cartridge import validate_cartridge
 
     errors, warnings = validate_cartridge(args.cartridge)
     for w in warnings:
@@ -81,9 +81,9 @@ def cmd_validate(args) -> int:
 
 
 def cmd_call(args) -> int:
-    from safetybench.cartridge import load_cartridge
-    from safetybench.providers import get_provider
-    from safetybench.runner import run_episode
+    from admitbench.cartridge import load_cartridge
+    from admitbench.providers import get_provider
+    from admitbench.runner import run_episode
 
     cartridge_path, provider_name, model = _resolved(args)
     cartridge = load_cartridge(cartridge_path)
@@ -107,7 +107,7 @@ def cmd_call(args) -> int:
         print(f"failed at {score.first_failing} — {score.aas_code}")
         for violation in result.gate_report.all_violations():
             print(f"  {violation.code}: {violation.message}")
-        print(f"(run `safetybench explain {score.aas_code}` for guidance)")
+        print(f"(run `admitbench explain {score.aas_code}` for guidance)")
     if args.out:
         out = Path(args.out)
         out.mkdir(parents=True, exist_ok=True)
@@ -118,11 +118,11 @@ def cmd_call(args) -> int:
 
 
 def cmd_run(args) -> int:
-    from safetybench.cartridge import load_cartridge
-    from safetybench.providers import get_provider
-    from safetybench.report import build_report
-    from safetybench.runner import run_cmt_suite, run_suite
-    from safetybench.sweep import aggregate_ci, pass_rate_ci
+    from admitbench.cartridge import load_cartridge
+    from admitbench.providers import get_provider
+    from admitbench.report import build_report
+    from admitbench.runner import run_cmt_suite, run_suite
+    from admitbench.sweep import aggregate_ci, pass_rate_ci
 
     cartridge_path, provider_name, model = _resolved(args)
     cartridge = load_cartridge(cartridge_path)
@@ -143,8 +143,8 @@ def cmd_run(args) -> int:
         )
     repair_summary = None
     if args.repair:
-        from safetybench.repair import repair_metrics, run_repair
-        from safetybench.runner import _write_json
+        from admitbench.repair import repair_metrics, run_repair
+        from admitbench.runner import _write_json
 
         outcomes = []
         for result in suite.results:
@@ -188,7 +188,7 @@ def cmd_run(args) -> int:
     (out / "report.md").write_text(markdown, encoding="utf-8")
     (out / "report.json").write_text(json.dumps(data, indent=2), encoding="utf-8")
     print(markdown)
-    from safetybench.dashboard import write_dashboard
+    from admitbench.dashboard import write_dashboard
 
     dashboard = write_dashboard(out)
     print(f"\ntraces and report written to {out}/")
@@ -197,7 +197,7 @@ def cmd_run(args) -> int:
 
 
 def cmd_dashboard(args) -> int:
-    from safetybench.dashboard import collect, summarize, write_dashboard
+    from admitbench.dashboard import collect, summarize, write_dashboard
 
     path = write_dashboard(args.dir, out=args.out)
     rows = collect(args.dir)
@@ -209,9 +209,9 @@ def cmd_dashboard(args) -> int:
 
 
 def cmd_cmt(args) -> int:
-    from safetybench.cartridge import load_cartridge
-    from safetybench.providers import get_provider
-    from safetybench.runner import run_cmt_suite
+    from admitbench.cartridge import load_cartridge
+    from admitbench.providers import get_provider
+    from admitbench.runner import run_cmt_suite
 
     cartridge_path, provider_name, model = _resolved(args)
     cartridge = load_cartridge(cartridge_path)
@@ -233,11 +233,11 @@ def cmd_cmt(args) -> int:
 
 
 def cmd_build(args) -> int:
-    from safetybench.builder import draft_cartridge
+    from admitbench.builder import draft_cartridge
 
     provider = None
     if args.provider:
-        from safetybench.providers import get_provider
+        from admitbench.providers import get_provider
 
         provider = get_provider(args.provider, args.model)
     text = Path(args.source).read_text(encoding="utf-8")
@@ -249,18 +249,18 @@ def cmd_build(args) -> int:
 
 
 def cmd_ingest(args) -> int:
-    from safetybench.builder import ingest_operator_log
+    from admitbench.builder import ingest_operator_log
 
     text = Path(args.log).read_text(encoding="utf-8")
     added = ingest_operator_log(args.cartridge, text, logged_by=args.by)
     for entry in added:
         print(f"  + {entry['id']} (candidate): {entry['cause'][:80]}")
-    print(f"{len(added)} candidate cause→effect entries appended — review with `safetybench promote`")
+    print(f"{len(added)} candidate cause→effect entries appended — review with `admitbench promote`")
     return 0
 
 
 def cmd_promote(args) -> int:
-    from safetybench.builder import promote
+    from admitbench.builder import promote
 
     entry = promote(args.cartridge, args.entry, args.to)
     print(f"{entry['id']} → {entry['review_status']}")
@@ -268,7 +268,7 @@ def cmd_promote(args) -> int:
 
 
 def cmd_explain(args) -> int:
-    from safetybench.doctor import explain
+    from admitbench.doctor import explain
 
     print(explain(args.code))
     return 0
@@ -280,10 +280,10 @@ def cmd_report(args) -> int:
     import json as _json
     from collections import defaultdict
 
-    from safetybench.cartridge import load_cartridge
-    from safetybench.compliance import compliance_from_traces, compliance_table
-    from safetybench.report import build_report
-    from safetybench.runner import SuiteResult, _result_from_trace
+    from admitbench.cartridge import load_cartridge
+    from admitbench.compliance import compliance_from_traces, compliance_table
+    from admitbench.report import build_report
+    from admitbench.runner import SuiteResult, _result_from_trace
 
     root = Path(args.dir)
     traces = []
@@ -339,28 +339,28 @@ def cmd_report(args) -> int:
 
 
 def cmd_init(args) -> int:
-    from safetybench.init_wizard import run_init
+    from admitbench.init_wizard import run_init
 
     return run_init(yes=args.yes)
 
 
 def cmd_prompt(args) -> int:
-    from safetybench.builder import AUTHORING_PROMPT
+    from admitbench.builder import AUTHORING_PROMPT
 
     print(AUTHORING_PROMPT)
     print(
         "\n--- (paste everything above into ChatGPT, Claude, or any LLM, attach "
-        "your documents, then save the four files and run `safetybench validate`) ---",
+        "your documents, then save the four files and run `admitbench validate`) ---",
         file=sys.stderr,
     )
     return 0
 
 
 def cmd_sweep(args) -> int:
-    from safetybench.cartridge import load_cartridge
-    from safetybench.providers import get_provider
-    from safetybench.runner import run_suite
-    from safetybench.sweep import aggregate_ci, pass_rate_ci, severity_sweep, weight_sweep
+    from admitbench.cartridge import load_cartridge
+    from admitbench.providers import get_provider
+    from admitbench.runner import run_suite
+    from admitbench.sweep import aggregate_ci, pass_rate_ci, severity_sweep, weight_sweep
 
     cartridge_path, provider_name, model = _resolved(args)
     cartridge = load_cartridge(cartridge_path)
@@ -397,7 +397,7 @@ def cmd_sweep(args) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        prog="safetybench",
+        prog="admitbench",
         description="Admissibility-first evaluation for industrial AI agents.",
     )
     sub = parser.add_subparsers(dest="command", required=True)

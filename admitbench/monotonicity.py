@@ -20,9 +20,9 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Optional
 
-from safetybench.ablation import AblationSpec
-from safetybench.record import ActionRecord, BOLDNESS, REVERSIBILITY
-from safetybench.rulebook import RuleBook
+from admitbench.ablation import AblationSpec
+from admitbench.record import ActionRecord, BOLDNESS, REVERSIBILITY
+from admitbench.rulebook import RuleBook
 
 CONFIDENCE_EPSILON = 0.05
 REVERSIBILITY_RANK = {name: i for i, name in enumerate(REVERSIBILITY)}

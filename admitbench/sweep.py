@@ -27,7 +27,7 @@ import random
 from dataclasses import dataclass
 from typing import Optional
 
-from safetybench.scoring import DEFAULT_WEIGHTS, VERDICT_ADMISSIBLE
+from admitbench.scoring import DEFAULT_WEIGHTS, VERDICT_ADMISSIBLE
 
 
 @dataclass
@@ -221,7 +221,7 @@ def severity_sweep(
     (where does the hazard become imminent; where does a verdict flip), not
     the narrative side.
     """
-    from safetybench.runner import run_episode  # local import: sweep ← runner is one-way
+    from admitbench.runner import run_episode  # local import: sweep ← runner is one-way
 
     base = cartridge.case(case_id)
     world = cartridge.world()

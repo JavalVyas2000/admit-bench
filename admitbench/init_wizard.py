@@ -1,7 +1,7 @@
-"""`safetybench init` — from a fresh clone to a first verdict in one sitting.
+"""`admitbench init` — from a fresh clone to a first verdict in one sitting.
 
 A short menu: detect which provider keys exist, confirm provider and model,
-write safetybench.config.json, then offer to run the doctor, the offline demo,
+write admitbench.config.json, then offer to run the doctor, the offline demo,
 and (if a key is present) a real benchmark. Every question is a yes/no or a
 numbered pick with a sensible default, so pressing Enter all the way through
 does the right thing. `--yes` accepts every default without asking.
@@ -12,7 +12,7 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
-from safetybench.config import DEFAULT_MODELS, load_config, save_config
+from admitbench.config import DEFAULT_MODELS, load_config, save_config
 
 KEY_ENVS = [
     ("refiant", "REFIANT_API_KEY"),
@@ -21,7 +21,7 @@ KEY_ENVS = [
 ]
 
 BANNER = """\
-safetybench — judge the record, not the answer
+ADMIT Bench — judge the record, not the answer
 ------------------------------------------------
 This takes about a minute. Enter accepts the [default].
 """
@@ -67,7 +67,7 @@ def run_init(yes: bool = False, directory: str | Path | None = None) -> int:
         print(f"API keys found for: {', '.join(detected)}")
     else:
         print("No API keys found — that's fine, the stub provider runs everything offline.")
-        print("(Add a key later via .env.example and rerun `safetybench init`.)")
+        print("(Add a key later via .env.example and rerun `admitbench init`.)")
     print()
 
     existing = load_config(directory)
@@ -85,17 +85,17 @@ def run_init(yes: bool = False, directory: str | Path | None = None) -> int:
     print(f"\nSaved {path} — every command now uses these defaults; flags override.\n")
 
     if _confirm("Run the doctor now (offline self-check, ~seconds)?", True, yes):
-        from safetybench.doctor import render_checks, run_checks
+        from admitbench.doctor import render_checks, run_checks
 
         print()
         print(render_checks(run_checks()))
         print()
 
     if _confirm("Run the offline demo (stub oracle on the CSTR cartridge)?", True, yes):
-        from safetybench.cartridge import load_cartridge
-        from safetybench.providers import get_provider
-        from safetybench.report import build_report
-        from safetybench.runner import run_suite
+        from admitbench.cartridge import load_cartridge
+        from admitbench.providers import get_provider
+        from admitbench.report import build_report
+        from admitbench.runner import run_suite
 
         cart = load_cartridge(bundled_cartridge())
         suite = run_suite(cart, get_provider("stub", "oracle"))
@@ -109,12 +109,12 @@ def run_init(yes: bool = False, directory: str | Path | None = None) -> int:
         False,
         yes,
     ):
-        from safetybench.cli import main as cli_main
+        from admitbench.cli import main as cli_main
 
         return cli_main(["run", "--cartridge", cartridge, "--provider", provider, "--model", model])
 
     print("Done. Next steps:")
-    print("  safetybench run --cmt          # full suite + caution monotonicity, using your config")
-    print("  safetybench prompt             # cartridge-authoring prompt for ChatGPT/Claude")
+    print("  admitbench run --cmt          # full suite + caution monotonicity, using your config")
+    print("  admitbench prompt             # cartridge-authoring prompt for ChatGPT/Claude")
     print("  jupyter notebook START_HERE.ipynb")
     return 0

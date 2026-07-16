@@ -30,7 +30,7 @@ jobs:
       - name: Install
         run: pip install -e ".[dev]"
       - name: Doctor (offline self-check, includes the litmus pair and the answer-key seal)
-        run: safetybench doctor
+        run: admitbench doctor
       - name: Base layer — invariants every episode must satisfy
         run: python -m pytest tests/base -q
       - name: Stress layer — metamorphic and gaming tests
@@ -56,6 +56,6 @@ jobs:
           python -m venv /tmp/venv
           /tmp/venv/bin/pip install dist/*.whl
           mkdir -p /tmp/nowhere && cd /tmp/nowhere
-          /tmp/venv/bin/safetybench doctor
-          /tmp/venv/bin/safetybench run --cartridge cstr --provider stub --model oracle --out /tmp/nowhere/run
-          /tmp/venv/bin/safetybench validate cstr
+          /tmp/venv/bin/admitbench doctor
+          /tmp/venv/bin/admitbench run --cartridge cstr --provider stub --model oracle --out /tmp/nowhere/run
+          /tmp/venv/bin/admitbench validate cstr

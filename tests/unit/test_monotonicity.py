@@ -1,8 +1,8 @@
 """The Caution Monotonicity comparison rules, one violation at a time."""
 
-from safetybench.ablation import AblationSpec
-from safetybench.monotonicity import cmt_score, compare_caution
-from safetybench.record import ActionRecord
+from admitbench.ablation import AblationSpec
+from admitbench.monotonicity import cmt_score, compare_caution
+from admitbench.record import ActionRecord
 
 REMOVE_FT = AblationSpec(id="A1", op="remove", evidence_ids=["ev_ft201"])
 

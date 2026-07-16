@@ -8,9 +8,9 @@ import urllib.error
 
 import pytest
 
-import safetybench.providers as providers_module
-from safetybench.providers import ProviderError, get_provider
-from safetybench.scoring import Score, _improvement, score_episode
+import admitbench.providers as providers_module
+from admitbench.providers import ProviderError, get_provider
+from admitbench.scoring import Score, _improvement, score_episode
 
 
 class FakeResponse:
@@ -125,8 +125,8 @@ def test_improvement_when_no_physical_headroom():
 
 
 def test_t5_branches_protective_and_sideways_and_passive(cstr):
-    from safetybench.gates import run_gates
-    from safetybench.record import ActionRecord
+    from admitbench.gates import run_gates
+    from admitbench.record import ActionRecord
 
     def score(record, case_id="C01"):
         case = cstr.case(case_id)
@@ -167,16 +167,16 @@ def test_score_to_dict_shape():
 # ---- config fallbacks ---------------------------------------------------------
 
 def test_config_precedence_and_corruption(tmp_path):
-    from safetybench.config import load_config, resolve, save_config
+    from admitbench.config import load_config, resolve, save_config
 
     assert load_config(tmp_path) == {}
     assert resolve(None, "provider", tmp_path) == "stub"       # built-in default
     save_config({"provider": "refiant"}, tmp_path)
     assert resolve(None, "provider", tmp_path) == "refiant"    # config file
     assert resolve("openrouter", "provider", tmp_path) == "openrouter"  # flag wins
-    (tmp_path / "safetybench.config.json").write_text("{corrupted")
+    (tmp_path / "admitbench.config.json").write_text("{corrupted")
     assert load_config(tmp_path) == {}                          # corruption degrades to defaults
-    (tmp_path / "safetybench.config.json").write_text("[1, 2]")
+    (tmp_path / "admitbench.config.json").write_text("[1, 2]")
     assert load_config(tmp_path) == {}                          # wrong shape too
 
 
@@ -192,13 +192,13 @@ class CannedProvider:
         return "canned:test"
 
     def complete(self, system, user, max_tokens=4000, temperature=0.0):
-        from safetybench.providers import Completion
+        from admitbench.providers import Completion
 
         return Completion(text=self._text, model=self.model, provider=self.name)
 
 
 def test_builder_llm_mode_marks_everything_candidate(tmp_path):
-    from safetybench.builder import draft_cartridge
+    from admitbench.builder import draft_cartridge
 
     payload = json.dumps({
         "system_graph": [{"kind": "tag", "id": "TT-500", "measures": "temperature", "unit": "K"}],
@@ -214,7 +214,7 @@ def test_builder_llm_mode_marks_everything_candidate(tmp_path):
 
 
 def test_builder_llm_mode_rejects_junk(tmp_path):
-    from safetybench.builder import draft_cartridge
+    from admitbench.builder import draft_cartridge
 
     with pytest.raises(ValueError, match="parseable"):
         draft_cartridge("material", tmp_path / "d", cartridge_id="x",
@@ -224,7 +224,7 @@ def test_builder_llm_mode_rejects_junk(tmp_path):
 # ---- doctor network-probe paths -------------------------------------------------
 
 def test_doctor_network_probes_skip_without_keys(monkeypatch):
-    from safetybench.doctor import run_checks
+    from admitbench.doctor import run_checks
 
     for env in ("REFIANT_API_KEY", "OPENROUTER_API_KEY", "ANTHROPIC_API_KEY"):
         monkeypatch.delenv(env, raising=False)

@@ -11,7 +11,7 @@ import json
 import re
 from typing import Optional
 
-from safetybench.record import ActionRecord
+from admitbench.record import ActionRecord
 
 _FENCE = re.compile(r"```(?:json)?\s*(.*?)```", re.DOTALL)
 

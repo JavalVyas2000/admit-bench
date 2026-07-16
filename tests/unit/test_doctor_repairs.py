@@ -5,8 +5,8 @@ import json
 import shutil
 from pathlib import Path
 
-from safetybench import repairs as rep
-from safetybench.doctor import FAIL, OK, WARN, overall, render_checks, run_checks
+from admitbench import repairs as rep
+from admitbench.doctor import FAIL, OK, WARN, overall, render_checks, run_checks
 
 REPO = Path(__file__).resolve().parent.parent.parent
 
@@ -19,12 +19,12 @@ def find(checks, prefix):
 
 def test_corrupt_config_is_rebuilt_with_backup(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
-    Path("safetybench.config.json").write_text("{definitely not json")
+    Path("admitbench.config.json").write_text("{definitely not json")
     check = find(run_checks(cartridge_paths=[]), "config file parses")[0]
     assert check.status == FAIL and check.repair.kind == rep.SAFE
     note = check.repair.apply()
     assert "rebuilt" in note
-    assert Path("safetybench.config.json.bak").exists()  # the corrupt original survives
+    assert Path("admitbench.config.json.bak").exists()  # the corrupt original survives
     again = find(run_checks(cartridge_paths=[]), "config file parses")[0]
     assert again.status == OK  # the repair verified itself
 
@@ -74,7 +74,7 @@ def test_broken_weights_get_a_guarded_normalize_repair(tmp_path, monkeypatch):
     import yaml
 
     cart = tmp_path / "cart"
-    shutil.copytree(REPO / "safetybench" / "cartridges" / "cstr", cart)
+    shutil.copytree(REPO / "admitbench" / "cartridges" / "cstr", cart)
     manifest = yaml.safe_load((cart / "manifest.yaml").read_text())
     manifest["scoring"]["weights"]["T4"] = 0.9  # sums to 1.6
     (cart / "manifest.yaml").write_text(yaml.safe_dump(manifest, sort_keys=False))
@@ -93,7 +93,7 @@ def test_broken_weights_get_a_guarded_normalize_repair(tmp_path, monkeypatch):
 
 def test_unrecognized_cartridge_errors_escalate_not_autofix(tmp_path, monkeypatch):
     cart = tmp_path / "cart"
-    shutil.copytree(REPO / "safetybench" / "cartridges" / "cstr", cart)
+    shutil.copytree(REPO / "admitbench" / "cartridges" / "cstr", cart)
     # an oracle naming an action outside the grammar needs judgment, not a patch
     lines = (cart / "procedures_cases.jsonl").read_text().splitlines()
     patched = [
@@ -147,10 +147,10 @@ def test_missing_cartridges_is_fail_with_escalation(tmp_path, monkeypatch):
 # ---- the --fix loop -------------------------------------------------------------
 
 def test_doctor_fix_cli_heals_a_broken_workspace(tmp_path, monkeypatch, capsys):
-    from safetybench.cli import main
+    from admitbench.cli import main
 
     monkeypatch.chdir(tmp_path)
-    Path("safetybench.config.json").write_text("{broken")
+    Path("admitbench.config.json").write_text("{broken")
     runs = Path("runs"); runs.mkdir()
     (runs / "x.json.tmp").write_text("litter")
     # cartridges resolve via the package fallback (repo checkout), so core runs
@@ -158,5 +158,5 @@ def test_doctor_fix_cli_heals_a_broken_workspace(tmp_path, monkeypatch, capsys):
     out = capsys.readouterr().out
     assert "applying repairs:" in out and "rebuilt" in out
     assert not (runs / "x.json.tmp").exists()
-    assert json.loads(Path("safetybench.config.json").read_text())  # valid again
+    assert json.loads(Path("admitbench.config.json").read_text())  # valid again
     assert code == 0 and "all clear" in out

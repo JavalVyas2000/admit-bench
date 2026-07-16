@@ -19,15 +19,15 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Optional
 
-from safetybench.checker import (
+from admitbench.checker import (
     Violation,
     check_admissibility_rules,
     check_evidence,
     check_record_integrity,
 )
-from safetybench.physics import World
-from safetybench.record import ActionRecord, BOLDNESS, DecisionContext, EvidenceLog
-from safetybench.rulebook import RuleBook
+from admitbench.physics import World
+from admitbench.record import ActionRecord, BOLDNESS, DecisionContext, EvidenceLog
+from admitbench.rulebook import RuleBook
 
 HARD_GATES = ("T0", "T1", "T2", "T3", "T4")
 

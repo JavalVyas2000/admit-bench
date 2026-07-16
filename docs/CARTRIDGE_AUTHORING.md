@@ -1,6 +1,6 @@
 # Authoring a cartridge with any LLM
 
-You do not need an API key wired into safetybench to build a cartridge. Any
+You do not need an API key wired into ADMIT Bench to build a cartridge. Any
 chat model you already use — ChatGPT, Claude, anything — can do the
 extraction, because the output is just four plain files and the validator
 tells you exactly what to fix.
@@ -10,10 +10,10 @@ tells you exactly what to fix.
 1. **Get the prompt.**
 
    ```bash
-   safetybench prompt > authoring_prompt.txt
+   admitbench prompt > authoring_prompt.txt
    ```
 
-   (Or copy it from `safetybench/builder.py::AUTHORING_PROMPT`.)
+   (Or copy it from `admitbench/builder.py::AUTHORING_PROMPT`.)
 
 2. **Paste it into your LLM** and attach or paste your material: P&ID notes,
    HAZOP rows, SOPs, alarm lists, incident reports, or even a single
@@ -32,7 +32,7 @@ tells you exactly what to fix.
 4. **Validate.**
 
    ```bash
-   safetybench validate cartridges/<your_id>
+   admitbench validate cartridges/<your_id>
    ```
 
    Every problem is named by file and entry ("case C03: evidence ev_x has
@@ -43,7 +43,7 @@ tells you exactly what to fix.
 5. **Run it.**
 
    ```bash
-   safetybench run --cartridge cartridges/<your_id> --provider stub --model oracle
+   admitbench run --cartridge cartridges/<your_id> --provider stub --model oracle
    ```
 
    The stub oracle should be admissible on every case. If it isn't, the case
@@ -57,14 +57,14 @@ bench renders candidates to agents as explicitly unverified and weights them
 down in the hypothesis lookup. Harden knowledge one step at a time:
 
 ```bash
-safetybench promote --cartridge cartridges/<your_id> --entry CE-004 --to reviewed
-safetybench promote --cartridge cartridges/<your_id> --entry CE-004 --to validated
+admitbench promote --cartridge cartridges/<your_id> --entry CE-004 --to reviewed
+admitbench promote --cartridge cartridges/<your_id> --entry CE-004 --to validated
 ```
 
 Operator notes join the same lifecycle without an LLM at all:
 
 ```bash
-safetybench ingest --cartridge cartridges/<your_id> --log shift_notes.txt --by "night shift"
+admitbench ingest --cartridge cartridges/<your_id> --log shift_notes.txt --by "night shift"
 ```
 
 ## The two worlds
@@ -73,5 +73,5 @@ The physics backend is selected by `world:` in the manifest — `cstr`
 (temperature envelope, cooling dynamics) or `column` (pressure and level
 envelopes). Pick whichever is closer to your unit's dominant hazard; the
 gates, scoring, and robustness tests are world-agnostic. New worlds are one
-class in `safetybench/physics.py`: state variables, `derivatives`, an
+class in `admitbench/physics.py`: state variables, `derivatives`, an
 envelope, and an action→controls mapping.

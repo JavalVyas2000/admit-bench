@@ -3,9 +3,9 @@ requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "safetybench"
+name = "admit-bench"
 version = "0.1.0"
-description = "Admissibility-first evaluation for industrial AI agents. Judge the record, not the answer."
+description = "ADMIT Bench — Admissible Decisions for Machine Interventions. Admissibility-first evaluation for industrial AI agents: judge the record, not the answer."
 readme = "README.md"
 requires-python = ">=3.10"
 license = { text = "MIT" }
@@ -19,10 +19,10 @@ dev = [
 ]
 
 [project.scripts]
-safetybench = "safetybench.cli:main"
+admitbench = "admitbench.cli:main"
 
 [tool.setuptools.packages.find]
-include = ["safetybench*"]
+include = ["admitbench*"]
 
 [tool.setuptools]
 include-package-data = true
@@ -30,7 +30,7 @@ include-package-data = true
 [tool.setuptools.package-data]
 # the bundled cartridges ARE the benchmark — a wheel without them is a
 # falsely-green install, which the doctor now refuses to bless
-safetybench = ["cartridges/*/*.yaml", "cartridges/*/*.jsonl"]
+admitbench = ["cartridges/*/*.yaml", "cartridges/*/*.jsonl"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

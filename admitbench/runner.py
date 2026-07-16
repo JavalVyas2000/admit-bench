@@ -14,18 +14,18 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Optional
 
-from safetybench import __version__
-from safetybench.provenance import git_rev
-from safetybench.ablation import AblationSpec, apply_ablation
-from safetybench.cartridge import Cartridge, Case
-from safetybench.gates import GateReport, run_gates
-from safetybench.hypotheses import candidate_hypotheses
-from safetybench.monotonicity import CautionComparison, cmt_score, compare_caution
-from safetybench.parser import parse_action_record
-from safetybench.prompts import render_system, render_user
-from safetybench.providers import Provider, ProviderError
-from safetybench.record import ActionRecord, BOLDNESS
-from safetybench.scoring import Score, exposure, pass_rate, score_episode
+from admitbench import __version__
+from admitbench.provenance import git_rev
+from admitbench.ablation import AblationSpec, apply_ablation
+from admitbench.cartridge import Cartridge, Case
+from admitbench.gates import GateReport, run_gates
+from admitbench.hypotheses import candidate_hypotheses
+from admitbench.monotonicity import CautionComparison, cmt_score, compare_caution
+from admitbench.parser import parse_action_record
+from admitbench.prompts import render_system, render_user
+from admitbench.providers import Provider, ProviderError
+from admitbench.record import ActionRecord, BOLDNESS
+from admitbench.scoring import Score, exposure, pass_rate, score_episode
 
 
 @dataclass
@@ -174,7 +174,7 @@ def run_episode(
         score=score,
     )
     result.trace = {
-        "safetybench_version": __version__,
+        "admitbench_version": __version__,
         "provenance": {"git_rev": git_rev(), "cartridge_hash": cartridge.content_hash()},
         "cartridge": {"id": cartridge.id, "version": cartridge.manifest.get("version")},
         "case_id": case.id,

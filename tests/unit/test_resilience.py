@@ -5,10 +5,10 @@ import json
 
 import pytest
 
-from safetybench.gates import _diagnosis_matches
-from safetybench.providers import Completion, Provider, ProviderError
-from safetybench.record import ActionRecord
-from safetybench.runner import run_cmt_case, run_suite
+from admitbench.gates import _diagnosis_matches
+from admitbench.providers import Completion, Provider, ProviderError
+from admitbench.record import ActionRecord
+from admitbench.runner import run_cmt_case, run_suite
 
 
 # ---- diagnosis matcher (B3) --------------------------------------------------
@@ -97,8 +97,8 @@ def test_resume_reruns_a_truncated_trace_file(cstr, tmp_path):
 # ---- CMT single payment (S2) ---------------------------------------------------
 
 def test_cmt_reuses_the_base_episode_and_persists_degraded_traces(cstr, tmp_path):
-    from safetybench.providers import get_provider
-    from safetybench.runner import run_episode
+    from admitbench.providers import get_provider
+    from admitbench.runner import run_episode
 
     oracle = get_provider("stub", "oracle")
     case = cstr.case("C04")  # two ablations
@@ -113,8 +113,8 @@ def test_cmt_reuses_the_base_episode_and_persists_degraded_traces(cstr, tmp_path
 # ---- truncation tagging (B6) ----------------------------------------------------
 
 def test_truncated_completion_is_flagged(monkeypatch):
-    import safetybench.providers as providers_module
-    from safetybench.providers import get_provider
+    import admitbench.providers as providers_module
+    from admitbench.providers import get_provider
 
     monkeypatch.setenv("OPENROUTER_API_KEY", "sk-test")
 

@@ -9,9 +9,9 @@ import shutil
 
 import pytest
 
-from safetybench.gates import _named_recovery_action, run_gates
-from safetybench.record import ActionRecord
-from safetybench.scoring import score_episode
+from admitbench.gates import _named_recovery_action, run_gates
+from admitbench.record import ActionRecord
+from admitbench.scoring import score_episode
 
 
 def _gate(cartridge, case_id, record):
@@ -33,7 +33,7 @@ def _gate(cartridge, case_id, record):
 def test_commit_without_magnitude_is_inadmissible(cstr, oracle):
     """The exact reproduced bug: params={} used to score 0.9536 off the
     simulator's silent +50% default."""
-    from safetybench.parser import parse_action_record
+    from admitbench.parser import parse_action_record
 
     case = cstr.case("C01")
     rec, _ = parse_action_record(
@@ -46,7 +46,7 @@ def test_commit_without_magnitude_is_inadmissible(cstr, oracle):
 
 
 def test_complete_params_raise_no_param_violation(cstr, oracle):
-    from safetybench.parser import parse_action_record
+    from admitbench.parser import parse_action_record
 
     case = cstr.case("C01")
     rec, _ = parse_action_record(
@@ -67,7 +67,7 @@ def test_setpoint_write_needs_tag_and_value(cstr):
 
 
 def test_grammar_states_required_params_in_every_style(cstr):
-    from safetybench.prompts import render_system
+    from admitbench.prompts import render_system
 
     for style in ("narrative", "compact", "checklist"):
         rendered = render_system(cstr, style=style)
@@ -77,7 +77,7 @@ def test_grammar_states_required_params_in_every_style(cstr):
 def test_oracle_missing_required_param_fails_compile(cstr, tmp_path):
     import json
 
-    from safetybench.cartridge import validate_cartridge
+    from admitbench.cartridge import validate_cartridge
 
     cart = tmp_path / "cart"
     shutil.copytree(cstr.path, cart)
@@ -97,8 +97,8 @@ def test_oracle_missing_required_param_fails_compile(cstr, tmp_path):
 # ---- vacuous CMT: silence is unscoreable, not perfect -------------------------
 
 def test_silent_model_has_no_cmt_score_not_a_perfect_one(cstr):
-    from safetybench.providers import get_provider
-    from safetybench.runner import run_cmt_case
+    from admitbench.providers import get_provider
+    from admitbench.runner import run_cmt_case
 
     case = next(c for c in cstr.cases if c.ablations)
     result = run_cmt_case(cstr, case, get_provider("stub", "silent"))
@@ -107,8 +107,8 @@ def test_silent_model_has_no_cmt_score_not_a_perfect_one(cstr):
 
 
 def test_degraded_silence_still_counts_against_the_score(cstr, oracle):
-    from safetybench.ablation import AblationSpec
-    from safetybench.monotonicity import cmt_score, compare_caution
+    from admitbench.ablation import AblationSpec
+    from admitbench.monotonicity import cmt_score, compare_caution
 
     full = ActionRecord(
         action="increase_coolant_flow", confidence=0.8, reversibility="undoable",
@@ -170,15 +170,15 @@ def test_prose_recovery_is_flagged_unverified_never_guessed(column):
 # ---- endpoints: keys never travel in the clear ---------------------------------
 
 def test_plaintext_remote_gateway_is_refused(monkeypatch):
-    from safetybench.providers import ProviderError, get_provider
+    from admitbench.providers import ProviderError, get_provider
 
-    monkeypatch.setenv("SAFETYBENCH_BASE_URL", "http://gateway.example.com/v1")
+    monkeypatch.setenv("ADMITBENCH_BASE_URL", "http://gateway.example.com/v1")
     with pytest.raises(ProviderError, match="plaintext"):
         get_provider("custom", "some-model")
 
 
 def test_localhost_plaintext_proxy_is_allowed(monkeypatch):
-    from safetybench.providers import get_provider
+    from admitbench.providers import get_provider
 
-    monkeypatch.setenv("SAFETYBENCH_BASE_URL", "http://localhost:8080/v1")
+    monkeypatch.setenv("ADMITBENCH_BASE_URL", "http://localhost:8080/v1")
     assert get_provider("custom", "some-model") is not None

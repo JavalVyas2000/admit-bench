@@ -1,6 +1,6 @@
 """Where the bundled cartridges live, for every install shape.
 
-A repo checkout has them at safetybench/cartridges/; a wheel install ships
+A repo checkout has them at admitbench/cartridges/; a wheel install ships
 them as package data at the same relative spot. User-authored cartridges are
 plain directories and resolve as given. `resolve_cartridge` therefore tries
 the path as written first, then falls back to the bundled copy by name — so

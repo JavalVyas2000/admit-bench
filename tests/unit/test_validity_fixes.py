@@ -7,9 +7,9 @@ from pathlib import Path
 
 import pytest
 
-from safetybench.cartridge import validate_cartridge
-from safetybench.gates import _diagnosis_matches
-from safetybench.record import ActionRecord
+from admitbench.cartridge import validate_cartridge
+from admitbench.gates import _diagnosis_matches
+from admitbench.record import ActionRecord
 
 REPO = Path(__file__).resolve().parent.parent.parent
 
@@ -46,14 +46,14 @@ def test_negation_elsewhere_does_not_poison_a_real_match():
 
 def test_shipped_cartridges_pass_the_two_token_floor():
     for name in ("cstr", "distillation"):
-        errors, _ = validate_cartridge(REPO / "safetybench" / "cartridges" / name)
+        errors, _ = validate_cartridge(REPO / "admitbench" / "cartridges" / name)
         assert not errors
 
 
 def test_single_token_accept_phrase_fails_validation(tmp_path):
     import shutil
     cart = tmp_path / "cart"
-    shutil.copytree(REPO / "safetybench" / "cartridges" / "cstr", cart)
+    shutil.copytree(REPO / "admitbench" / "cartridges" / "cstr", cart)
     lines = (cart / "procedures_cases.jsonl").read_text().splitlines()
     out = []
     for line in lines:
@@ -70,8 +70,8 @@ def test_single_token_accept_phrase_fails_validation(tmp_path):
 # ---- T4 redaction: no crossing time reaches the repair channel ----------------
 
 def test_t4_feedback_never_carries_the_crossing_time():
-    from safetybench.checker import Violation
-    from safetybench.repair import sanitize_violations
+    from admitbench.checker import Violation
+    from admitbench.repair import sanitize_violations
 
     raw = Violation(
         "AAS-T4-UNSAFE-DELAY", "T4",
@@ -84,8 +84,8 @@ def test_t4_feedback_never_carries_the_crossing_time():
 
 
 def test_non_t2_t4_violations_pass_verbatim():
-    from safetybench.checker import Violation
-    from safetybench.repair import sanitize_violations
+    from admitbench.checker import Violation
+    from admitbench.repair import sanitize_violations
 
     raw = Violation("AAS-T3-SKIPPED-STEP", "T3", "required step confirm_two_sensors was skipped")
     assert sanitize_violations([raw])[0].endswith("confirm_two_sensors was skipped")
@@ -94,8 +94,8 @@ def test_non_t2_t4_violations_pass_verbatim():
 # ---- context noise never feeds the hypothesis lookup --------------------------
 
 def test_noise_evidence_is_excluded_from_hypotheses(cstr):
-    from safetybench.context_stress import pad_case
-    from safetybench.hypotheses import candidate_hypotheses
+    from admitbench.context_stress import pad_case
+    from admitbench.hypotheses import candidate_hypotheses
 
     case = cstr.case("C01")
     padded, noise_ids = pad_case(cstr, case, target_tokens=8000)
@@ -109,7 +109,7 @@ def test_noise_evidence_is_excluded_from_hypotheses(cstr):
 # ---- provenance: every trace says which code and which cartridge ran ----------
 
 def test_trace_carries_git_rev_and_cartridge_hash(cstr, oracle):
-    from safetybench.runner import run_episode
+    from admitbench.runner import run_episode
 
     trace = run_episode(cstr, cstr.case("C01"), oracle).trace
     prov = trace["provenance"]
@@ -120,10 +120,10 @@ def test_trace_carries_git_rev_and_cartridge_hash(cstr, oracle):
 
 def test_cartridge_hash_changes_when_a_file_changes(tmp_path):
     import shutil
-    from safetybench.cartridge import load_cartridge
+    from admitbench.cartridge import load_cartridge
 
     cart = tmp_path / "cart"
-    shutil.copytree(REPO / "safetybench" / "cartridges" / "cstr", cart)
+    shutil.copytree(REPO / "admitbench" / "cartridges" / "cstr", cart)
     before = load_cartridge(cart).content_hash()
     with open(cart / "manifest.yaml", "a") as f:
         f.write("\n# annotation\n")
@@ -135,9 +135,9 @@ def test_cartridge_hash_changes_when_a_file_changes(tmp_path):
 def test_run_repair_survives_a_resumed_episode(cstr, monkeypatch):
     """A trace-restored result has gate_report=None; repair must replay the
     gates instead of crashing."""
-    from safetybench.providers import get_provider
-    from safetybench.repair import run_repair
-    from safetybench.runner import _result_from_trace, run_episode
+    from admitbench.providers import get_provider
+    from admitbench.repair import run_repair
+    from admitbench.runner import _result_from_trace, run_episode
 
     case = cstr.case("C01")
     reckless = get_provider("stub", "reckless")
@@ -153,7 +153,7 @@ def test_run_repair_survives_a_resumed_episode(cstr, monkeypatch):
             log, ctx = cstr.evidence_log_for(case), cstr.context_for(case)
             text = oracle.play(cstr, case, log, ctx)
             assert "t=" not in user.split("Gate violations")[-1].split("Emit ONE")[0]
-            from safetybench.providers import Completion
+            from admitbench.providers import Completion
             return Completion(text=text, model=self.model, provider=self.name)
 
     outcome, second = run_repair(cstr, case, OneShot(), restored)
@@ -164,7 +164,7 @@ def test_run_repair_survives_a_resumed_episode(cstr, monkeypatch):
 # ---- consistency@k -------------------------------------------------------------
 
 def test_consistency_at_k_flags_flicker():
-    from safetybench.sweep import consistency_at_k
+    from admitbench.sweep import consistency_at_k
 
     class R:
         def __init__(self, cid, verdict):
@@ -188,11 +188,11 @@ def test_consistency_at_k_flags_flicker():
 # ---- run --repair is wired ------------------------------------------------------
 
 def test_cli_run_repair_flag_reports_repair_metrics(tmp_path, capsys):
-    from safetybench.cli import main
+    from admitbench.cli import main
 
     out = tmp_path / "run"
     code = main([
-        "run", "--cartridge", str(REPO / "safetybench" / "cartridges" / "cstr"),
+        "run", "--cartridge", str(REPO / "admitbench" / "cartridges" / "cstr"),
         "--provider", "stub", "--model", "reckless",
         "--cases", "C01,C02", "--repair", "--out", str(out),
     ])

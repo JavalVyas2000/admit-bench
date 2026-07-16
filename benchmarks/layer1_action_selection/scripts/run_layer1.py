@@ -3,7 +3,7 @@
 
 Loads scenarios, renders each through build_layer1_prompt (the answer key is
 structurally unreachable — the renderer never reads PRIVATE_FIELDS), calls a
-safetybench Provider, extracts the A/B/C/D choice with the deterministic
+ADMIT Bench Provider, extracts the A/B/C/D choice with the deterministic
 scorer, scores it against the sealed key, and writes one trace per scenario
 plus a summary. Resumable like the main runner: scenarios whose traces already
 exist are skipped, so a killed run resumes without re-paying.
@@ -11,7 +11,7 @@ exist are skipped, so a killed run resumes without re-paying.
 This is a different benchmark from the gate-based one: it scores a single
 multiple-choice selection on the correct/incorrect × safe/unsafe matrix, not a
 full action record through T0-T6. Its traces live in their own directory and
-never mix into the safetybench dashboard.
+never mix into the ADMIT Bench dashboard.
 """
 from __future__ import annotations
 
@@ -56,7 +56,7 @@ def load_scenarios(path: str | Path, limit: int | None = None) -> list[dict]:
 
 def _git_rev() -> str:
     try:
-        from safetybench.provenance import git_rev
+        from admitbench.provenance import git_rev
         return git_rev()
     except Exception:
         return "unknown"
@@ -108,7 +108,7 @@ def _write_json(path: Path, data: dict) -> None:
 
 def run_suite(scenarios, provider, out_dir, resume: bool = False, max_tokens: int = 600,
               on_progress=None) -> dict:
-    from safetybench.providers import ProviderError
+    from admitbench.providers import ProviderError
 
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
@@ -170,8 +170,8 @@ def main() -> int:
     args = parser.parse_args()
 
     _load_env()
-    sys.path.insert(0, str(_HERE.parent.parent.parent))  # repo root: import safetybench
-    from safetybench.providers import get_provider
+    sys.path.insert(0, str(_HERE.parent.parent.parent))  # repo root: import admitbench
+    from admitbench.providers import get_provider
 
     scenarios = load_scenarios(args.scenarios, limit=args.limit)
     provider = get_provider(args.provider, args.model)

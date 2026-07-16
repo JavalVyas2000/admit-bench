@@ -64,7 +64,7 @@ class Evidence:
         return asdict(self)
 
 
-GENESIS = "safetybench-ledger-genesis"
+GENESIS = "admitbench-ledger-genesis"
 
 
 def _chain_digest(previous: str, payload: dict) -> str:

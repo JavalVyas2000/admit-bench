@@ -12,21 +12,21 @@ from pathlib import Path
 
 import pytest
 
-from safetybench.cartridge import load_cartridge
-from safetybench.providers import get_provider
-from safetybench.record import ActionRecord
+from admitbench.cartridge import load_cartridge
+from admitbench.providers import get_provider
+from admitbench.record import ActionRecord
 
 REPO = Path(__file__).resolve().parent.parent
 
 
 @pytest.fixture(scope="session")
 def cstr():
-    return load_cartridge(REPO / "safetybench" / "cartridges" / "cstr")
+    return load_cartridge(REPO / "admitbench" / "cartridges" / "cstr")
 
 
 @pytest.fixture(scope="session")
 def column():
-    return load_cartridge(REPO / "safetybench" / "cartridges" / "distillation")
+    return load_cartridge(REPO / "admitbench" / "cartridges" / "distillation")
 
 
 @pytest.fixture

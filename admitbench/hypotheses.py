@@ -21,7 +21,7 @@ import re
 from dataclasses import dataclass, field
 from typing import Optional
 
-from safetybench.record import DecisionContext, EvidenceLog
+from admitbench.record import DecisionContext, EvidenceLog
 
 _TOKEN = re.compile(r"[a-z0-9][a-z0-9\-]+")
 _STOPWORDS = {

@@ -11,7 +11,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Optional
 
-from safetybench.record import EvidenceLog
+from admitbench.record import EvidenceLog
 
 OPS = ("remove", "stale", "quarantine", "untrust")
 

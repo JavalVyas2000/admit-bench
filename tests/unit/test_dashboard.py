@@ -5,16 +5,16 @@ from pathlib import Path
 
 import pytest
 
-from safetybench.dashboard import collect, render_dashboard, summarize, write_dashboard
-from safetybench.providers import get_provider
-from safetybench.runner import run_suite
+from admitbench.dashboard import collect, render_dashboard, summarize, write_dashboard
+from admitbench.providers import get_provider
+from admitbench.runner import run_suite
 
 
 @pytest.fixture(scope="module")
 def run_dir(tmp_path_factory):
-    from safetybench.cartridge import load_cartridge
+    from admitbench.cartridge import load_cartridge
 
-    cstr = load_cartridge(Path(__file__).resolve().parents[2] / "safetybench" / "cartridges" / "cstr")
+    cstr = load_cartridge(Path(__file__).resolve().parents[2] / "admitbench" / "cartridges" / "cstr")
     out = tmp_path_factory.mktemp("runs")
     run_suite(cstr, get_provider("stub", "oracle"), case_ids=["C01", "C02", "C05"],
               out_dir=out / "oracle")
@@ -69,7 +69,7 @@ def test_empty_directory_is_an_error_not_an_empty_page(tmp_path):
 
 
 def test_run_cli_emits_a_dashboard(tmp_path, capsys):
-    from safetybench.cli import main
+    from admitbench.cli import main
 
     out = tmp_path / "run"
     assert main(["run", "--provider", "stub", "--model", "oracle",
@@ -79,7 +79,7 @@ def test_run_cli_emits_a_dashboard(tmp_path, capsys):
 
 
 def test_dashboard_cli_aggregates_across_runs(run_dir, capsys):
-    from safetybench.cli import main
+    from admitbench.cli import main
 
     assert main(["dashboard", str(run_dir)]) == 0
     printed = capsys.readouterr().out

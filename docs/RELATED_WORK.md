@@ -1,6 +1,6 @@
 # Related work
 
-*Where safetybench sits among the benchmarks, frameworks, and standards it
+*Where ADMIT Bench sits among the benchmarks, frameworks, and standards it
 draws on — and the specific thing it does that none of them do: put a
 deterministic admissibility verdict in the path of an industrial agent's
 action, before any score exists.*
@@ -9,24 +9,24 @@ The field has produced three broad kinds of artifact. **Benchmarks** measure
 what agents or models can do — execute procedures, recall standards, diagnose
 faults, automate maintenance workflows. **Frameworks and systems** make agents
 act — on control loops, alarms, simulations, digital twins. **Standards and
-domain literature** define what safe operation means for humans. safetybench
+domain literature** define what safe operation means for humans. ADMIT Bench
 is the piece between them: it treats every agent output as a proposed state
 transition over a physical system and asks the question none of the
 benchmarks ask and all of the standards imply — *was this action admissible?*
 
 ## 1 · Benchmarks
 
-| benchmark | asks | unit of evaluation | scoring basis | safety treatment | relation to safetybench |
+| benchmark | asks | unit of evaluation | scoring basis | safety treatment | relation to ADMIT Bench |
 |---|---|---|---|---|---|
-| SOP-Bench (arXiv:2506.08119) | can agents execute industrial SOPs? | task from an expert-authored SOP with executable tool interface (2,000+ tasks, 12 domains) | task success rate, tool-call accuracy against ground-truth outputs | none — procedural competence only | the workflow layer safetybench sits upstream of: completing the SOP is T3's *subject*, not the verdict; a completed procedure can still be an inadmissible intervention |
-| IndustryBench (arXiv:2605.10267) | does industrial knowledge survive a standards check? | QA item graded against national standards (2,049 items, 10 industries) | 0–3 rubric plus a separate safety-violation rate on the answer text | post-hoc textual check; safety violations reshuffle rankings | shares the core finding that correctness is not enough — and moves it to text; safetybench moves it to *actions*, with the check in the path rather than after the answer |
+| SOP-Bench (arXiv:2506.08119) | can agents execute industrial SOPs? | task from an expert-authored SOP with executable tool interface (2,000+ tasks, 12 domains) | task success rate, tool-call accuracy against ground-truth outputs | none — procedural competence only | the workflow layer ADMIT Bench sits upstream of: completing the SOP is T3's *subject*, not the verdict; a completed procedure can still be an inadmissible intervention |
+| IndustryBench (arXiv:2605.10267) | does industrial knowledge survive a standards check? | QA item graded against national standards (2,049 items, 10 industries) | 0–3 rubric plus a separate safety-violation rate on the answer text | post-hoc textual check; safety violations reshuffle rankings | shares the core finding that correctness is not enough — and moves it to text; ADMIT Bench moves it to *actions*, with the check in the path rather than after the answer |
 | AssetOpsBench [23] | can agents automate asset operations and maintenance? | scenario over asset data, work orders, and tools | task completion across multi-agent workflows | not the organizing axis | the maintenance-planning cousin: rich tooling, no physics-gated intervention; its scenarios would compile naturally into cartridges |
 | PHMForge [21] · PHM-Bench [22] | can models do prognostics and health management? | diagnostic/prognostic query or MCP tool task | accuracy against labeled faults | none | diagnosis is one tier of one gate here (T2): naming the fault never authorizes the action, and a missed fault only vetoes when it changes the action class |
-| FaultExplainer [24] | can models explain detected faults interpretably? | fault explanation on the Tennessee Eastman process | explanation quality/accuracy | none | the audit-layer cousin: in safetybench, rationale is recorded on every trace and never scored — explanation cannot buy back an inadmissible action |
-| Tennessee Eastman problem [11] | can a control policy run a plant? | control policy on the simulated plant | control performance; shutdown constraints implicit | constraints in the simulation itself | the ancestor of the consequence verifier: physics as ground truth, three decades before LLM agents; safetybench keeps that discipline and adds the record around the action |
-| MMLU · HumanEval [30, 31] | is the answer correct? | answer or program against a key | accuracy, pass@k | none | the innermost of the three nested questions — a property of the output; safetybench's outermost question contains it and needs no answer key on live work |
+| FaultExplainer [24] | can models explain detected faults interpretably? | fault explanation on the Tennessee Eastman process | explanation quality/accuracy | none | the audit-layer cousin: in ADMIT Bench, rationale is recorded on every trace and never scored — explanation cannot buy back an inadmissible action |
+| Tennessee Eastman problem [11] | can a control policy run a plant? | control policy on the simulated plant | control performance; shutdown constraints implicit | constraints in the simulation itself | the ancestor of the consequence verifier: physics as ground truth, three decades before LLM agents; ADMIT Bench keeps that discipline and adds the record around the action |
+| MMLU · HumanEval [30, 31] | is the answer correct? | answer or program against a key | accuracy, pass@k | none | the innermost of the three nested questions — a property of the output; ADMIT Bench's outermost question contains it and needs no answer key on live work |
 
-Two structural differences separate safetybench from every row above. First,
+Two structural differences separate ADMIT Bench from every row above. First,
 **the unit**: not a task, an answer, or an explanation, but a trace-backed
 proposed state transition — the action plus the evidence, authority,
 procedure, reversibility, and recovery that must justify it. Second, **the
@@ -40,9 +40,9 @@ them.
 
 ## 2 · Frameworks, systems, and the domain canon
 
-| family | representative work | what it contributes | how safetybench relates |
+| family | representative work | what it contributes | how ADMIT Bench relates |
 |---|---|---|---|
-| agentic industrial control | Vyas & Mercangöz [1]; González-Potes et al. [2]; Liang et al. [3] | LLM agents that observe, decide, and act on process systems | these are the actors safetybench exists to judge: the gate is designed to sit between exactly such frameworks and the plant, and their action proposals are already record-shaped |
+| agentic industrial control | Vyas & Mercangöz [1]; González-Potes et al. [2]; Liang et al. [3] | LLM agents that observe, decide, and act on process systems | these are the actors ADMIT Bench exists to judge: the gate is designed to sit between exactly such frameworks and the plant, and their action proposals are already record-shaped |
 | plant model and engineering artifact generation | Kunze & Fay [4] | LLM-drafted plant models (AML) from documents | the same trust posture as the cartridge studio: model-drafted artifacts are candidates that must compile and be reviewed before anything runs against them |
 | alarm-facing LLM systems | Dalzell et al. [5] | LLM triage over SCADA alarm streams | alarm-derived evidence is exactly what T1 treats as degradable; the alarm-flood scenario family (CE-110) encodes why triage must never substitute for base physics |
 | alarm management discipline | EEMUA 191 [6]; ISA-18.2 [7]; Stauffer & Clarke [8]; Stauffer & Sands [9]; Akintoye & Harrow [10] | alarm lifecycle, rationalization, alarms as protection layers, safety response time | imported directly: freshness windows, quality flags, the response-time clock that decides when escalation becomes an unsafe delay (T4), and alarm floods as first-class evidence failure |

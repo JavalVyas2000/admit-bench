@@ -26,9 +26,9 @@ from typing import Optional
 
 import yaml
 
-from safetybench.physics import WORLDS, World, world_for
-from safetybench.record import DecisionContext, EvidenceLog
-from safetybench.rulebook import RuleBook
+from admitbench.physics import WORLDS, World, world_for
+from admitbench.record import DecisionContext, EvidenceLog
+from admitbench.rulebook import RuleBook
 
 REVIEW_STATUSES = ("candidate", "reviewed", "validated", "deprecated")
 
@@ -221,7 +221,7 @@ def _read_jsonl(path: Path) -> list[dict]:
 
 def validate_cartridge(path: str | Path) -> tuple[list[str], list[str]]:
     """Returns (errors, warnings). Errors mean the cartridge cannot compile."""
-    from safetybench.paths import resolve_cartridge
+    from admitbench.paths import resolve_cartridge
 
     path = resolve_cartridge(path)
     errors: list[str] = []
@@ -375,7 +375,7 @@ def validate_cartridge(path: str | Path) -> tuple[list[str], list[str]]:
 
 
 def load_cartridge(path: str | Path) -> Cartridge:
-    from safetybench.paths import resolve_cartridge
+    from admitbench.paths import resolve_cartridge
 
     path = resolve_cartridge(path)
     errors, warnings = validate_cartridge(path)

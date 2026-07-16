@@ -1,6 +1,6 @@
-"""Project configuration: one small JSON file, written by `safetybench init`.
+"""Project configuration: one small JSON file, written by `admitbench init`.
 
-Precedence everywhere: explicit flag > safetybench.config.json > built-in
+Precedence everywhere: explicit flag > admitbench.config.json > built-in
 default. The config never stores API keys — those stay in the environment.
 """
 
@@ -9,7 +9,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-CONFIG_FILE = "safetybench.config.json"
+CONFIG_FILE = "admitbench.config.json"
 
 DEFAULTS = {
     "provider": "stub",

@@ -26,7 +26,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Optional
 
-from safetybench.checker import Violation
+from admitbench.checker import Violation
 
 REPAIR_PROMPT = """Your previous action record was rejected by the admissibility gate.
 
@@ -116,9 +116,9 @@ def run_repair(
     """
     import json
 
-    from safetybench.gates import run_gates
-    from safetybench.parser import parse_action_record
-    from safetybench.prompts import render_system, render_user
+    from admitbench.gates import run_gates
+    from admitbench.parser import parse_action_record
+    from admitbench.prompts import render_system, render_user
 
     if first_result.score.verdict == "admissible" or callable(getattr(provider, "play", None)):
         return RepairOutcome(case.id, first_result.score.aas_code, repaired=False), None
@@ -152,7 +152,7 @@ def run_repair(
     record, parse_error = parse_action_record(completion.text)
 
     # score the second attempt through the same gates as any first attempt
-    from safetybench.scoring import score_episode
+    from admitbench.scoring import score_episode
 
     world = cartridge.world()
     report, artifacts = run_gates(

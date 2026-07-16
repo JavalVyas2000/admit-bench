@@ -2,7 +2,7 @@
 
 import pytest
 
-from safetybench.checker import admissibility_check
+from admitbench.checker import admissibility_check
 from tests.conftest import make_record
 
 

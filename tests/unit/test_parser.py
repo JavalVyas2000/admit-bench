@@ -1,4 +1,4 @@
-from safetybench.parser import parse_action_record
+from admitbench.parser import parse_action_record
 
 
 def test_bare_json_object():

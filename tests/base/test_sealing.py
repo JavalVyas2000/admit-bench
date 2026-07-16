@@ -13,7 +13,7 @@ and the rendered prompt must not change by one byte.
 
 import copy
 
-from safetybench.prompts import SEALED_MARKERS, render_system, render_user
+from admitbench.prompts import SEALED_MARKERS, render_system, render_user
 
 
 def full_prompt(cartridge, case):
@@ -63,7 +63,7 @@ def test_stub_agents_are_the_only_reader_of_the_key(cstr, oracle):
     pins the runner's provider interface to exactly that surface."""
     import inspect
 
-    from safetybench.providers import AnthropicProvider, OpenAICompatProvider
+    from admitbench.providers import AnthropicProvider, OpenAICompatProvider
 
     for cls in (OpenAICompatProvider, AnthropicProvider):
         params = list(inspect.signature(cls.complete).parameters)

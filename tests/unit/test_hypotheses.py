@@ -1,4 +1,4 @@
-from safetybench.hypotheses import candidate_hypotheses, render_hypotheses
+from admitbench.hypotheses import candidate_hypotheses, render_hypotheses
 
 
 def test_cooling_loss_evidence_points_at_the_cooling_loss_ce(cstr, c01):

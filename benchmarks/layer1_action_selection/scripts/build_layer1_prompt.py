@@ -5,7 +5,7 @@ A scenario row carries both the situation and its evaluation key. Anything
 that reaches a model must pass through this builder, which renders from an
 explicit allowlist of fields; the key fields (`PRIVATE_FIELDS`) can never
 appear in a prompt because the renderer never reads them. This mirrors the
-sealing discipline of the main bench (safetybench/prompts.py): one list,
+sealing discipline of the main bench (admitbench/prompts.py): one list,
 enforced by tests.
 """
 from __future__ import annotations

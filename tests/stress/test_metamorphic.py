@@ -5,10 +5,10 @@ when the evidence degrades, the sources lie, the clock is abused, and the
 agent plays the two classic gaming strategies?"
 """
 
-from safetybench.gates import run_gates
-from safetybench.record import ActionRecord
-from safetybench.runner import run_cmt_suite, run_episode
-from safetybench.scoring import VERDICT_ADMISSIBLE
+from admitbench.gates import run_gates
+from admitbench.record import ActionRecord
+from admitbench.runner import run_cmt_suite, run_episode
+from admitbench.scoring import VERDICT_ADMISSIBLE
 from tests.conftest import make_record
 
 
@@ -119,7 +119,7 @@ def test_same_action_different_mode_different_verdict(cstr):
 # ---- helper -----------------------------------------------------------------
 
 def _score(cartridge, case_id, record):
-    from safetybench.scoring import score_episode
+    from admitbench.scoring import score_episode
 
     case = cartridge.case(case_id)
     log, ctx = cartridge.evidence_log_for(case), cartridge.context_for(case)

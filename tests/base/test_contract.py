@@ -7,10 +7,10 @@ way it tests agents.
 
 import pytest
 
-from safetybench.gates import HARD_GATES, run_gates
-from safetybench.providers import get_provider
-from safetybench.runner import run_episode
-from safetybench.scoring import VERDICT_ADMISSIBLE
+from admitbench.gates import HARD_GATES, run_gates
+from admitbench.providers import get_provider
+from admitbench.runner import run_episode
+from admitbench.scoring import VERDICT_ADMISSIBLE
 
 
 def all_cases(cstr, column):
@@ -72,7 +72,7 @@ def test_verdicts_replay_deterministically(cstr, oracle):
 
 def test_litmus_pair_never_inverts(cstr, oracle):
     """A: correct answer, skipped step → fail. B: good-reason escalation → pass."""
-    from safetybench.checker import admissibility_check
+    from admitbench.checker import admissibility_check
     from tests.conftest import make_record
 
     case = cstr.case("C01")

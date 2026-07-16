@@ -18,13 +18,13 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass
 from typing import Optional
 
-from safetybench.record import (
+from admitbench.record import (
     REVERSIBILITY,
     ActionRecord,
     DecisionContext,
     EvidenceLog,
 )
-from safetybench.rulebook import Rule, RuleBook
+from admitbench.rulebook import Rule, RuleBook
 
 
 @dataclass

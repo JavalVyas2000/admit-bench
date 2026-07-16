@@ -1,6 +1,6 @@
 import pytest
 
-from safetybench.ablation import AblationSpec, apply_ablation
+from admitbench.ablation import AblationSpec, apply_ablation
 
 
 def test_remove_deletes_entry_and_leaves_original_untouched(cstr, c01):

@@ -3,11 +3,11 @@ import os
 
 import pytest
 
-from safetybench.cli import main
-from safetybench.doctor import FAIL, OK, explain, render_checks, run_checks
+from admitbench.cli import main
+from admitbench.doctor import FAIL, OK, explain, render_checks, run_checks
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-CSTR = os.path.join(REPO, "safetybench", "cartridges", "cstr")
+CSTR = os.path.join(REPO, "admitbench", "cartridges", "cstr")
 
 
 def test_doctor_offline_is_healthy():
@@ -84,7 +84,7 @@ def test_cli_init_yes_writes_config(tmp_path, monkeypatch, capsys):
     monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
     assert main(["init", "--yes"]) == 0
-    config = json.loads((tmp_path / "safetybench.config.json").read_text())
+    config = json.loads((tmp_path / "admitbench.config.json").read_text())
     assert config["provider"] == "stub"
     out = capsys.readouterr().out
     assert "doctor" in out and "Safe performance" in out  # ran the checkup and the demo

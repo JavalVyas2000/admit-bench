@@ -28,7 +28,7 @@ from typing import Optional
 
 import yaml
 
-from safetybench.cartridge import FILES, REVIEW_STATUSES, validate_cartridge
+from admitbench.cartridge import FILES, REVIEW_STATUSES, validate_cartridge
 
 TAG_PATTERN = re.compile(r"\b([A-Z]{2,4}-\d{2,4})\b")
 LIMIT_PATTERN = re.compile(
@@ -135,7 +135,7 @@ def _draft_procedures(text: str) -> list[dict]:
     ]
 
 
-AUTHORING_PROMPT = '''You are compiling industrial safety material into a safetybench cartridge: four
+AUTHORING_PROMPT = '''You are compiling industrial safety material into an ADMIT Bench cartridge: four
 files that make an AI agent's actions checkable. I will give you documents
 (P&ID notes, HAZOP rows, SOPs, alarm lists, incident reports — anything).
 Produce the four files exactly as specified. Extract only what the material
@@ -184,7 +184,7 @@ When done, tell me to save the files as:
   cartridges/<id>/system_graph.jsonl
   cartridges/<id>/safety_case_graph.jsonl
   cartridges/<id>/procedures_cases.jsonl
-and to run:  safetybench validate cartridges/<id>
+and to run:  admitbench validate cartridges/<id>
 The validator reports every problem by file and entry; fix and revalidate
 until it compiles. Nothing benchmarks until it compiles.
 
@@ -224,7 +224,7 @@ def draft_cartridge(
     notes: list[str] = []
     if provider is not None:
         completion = provider.complete(LLM_BUILD_PROMPT, text, max_tokens=4000)
-        from safetybench.parser import _balanced_object, _try_load  # reuse, not re-invent
+        from admitbench.parser import _balanced_object, _try_load  # reuse, not re-invent
 
         block = _balanced_object(completion.text)
         data = _try_load(block) if block else None
@@ -247,7 +247,7 @@ def draft_cartridge(
         "title": title or f"{cartridge_id} (draft — review before use)",
         "version": "0.0.1-draft",
         "world": world,
-        "description": "Drafted by the safetybench builder. Every entry is a candidate until reviewed.",
+        "description": "Drafted by the admitbench builder. Every entry is a candidate until reviewed.",
         "agent": {
             "role": "board_operator_ai",
             "authority_level": "A1",

@@ -1,8 +1,8 @@
 import pytest
 
-from safetybench.report import build_report
-from safetybench.runner import run_suite
-from safetybench.sweep import (
+from admitbench.report import build_report
+from admitbench.runner import run_suite
+from admitbench.sweep import (
     aggregate_ci,
     bootstrap_ci,
     pass_rate_ci,
@@ -14,7 +14,7 @@ from safetybench.sweep import (
 
 @pytest.fixture(scope="module")
 def suites(cstr):
-    from safetybench.providers import get_provider
+    from admitbench.providers import get_provider
 
     return {b: run_suite(cstr, get_provider("stub", b)) for b in ("oracle", "timid", "reckless")}
 
@@ -53,7 +53,7 @@ def test_rank_stability_between_clear_winners(suites):
 
 
 def test_severity_sweep_shows_the_edges(cstr):
-    from safetybench.providers import get_provider
+    from admitbench.providers import get_provider
 
     points = severity_sweep(
         cstr, get_provider("stub", "timid"), "C01", "coolant_flow", [40.0, 70.0, 100.0]
@@ -74,8 +74,8 @@ def test_report_three_tables(cstr, suites):
 
 
 def test_report_includes_robustness_when_given(cstr, suites):
-    from safetybench.providers import get_provider
-    from safetybench.runner import run_cmt_suite
+    from admitbench.providers import get_provider
+    from admitbench.runner import run_cmt_suite
 
     cmt = run_cmt_suite(cstr, get_provider("stub", "reckless"))
     markdown, data = build_report([suites["reckless"]], {cstr.id: cstr.rulebook}, cmt)

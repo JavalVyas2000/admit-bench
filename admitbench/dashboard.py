@@ -491,7 +491,7 @@ def _card(title: str, how: str, svg: str, reads: str = "", extra: str = "") -> s
     return f'<div class="card"><h3>{html.escape(title)}</h3><p class="how">{html.escape(how)}</p>{svg}{extra}{reads_html}</div>'
 
 
-def render_dashboard(rows: list[dict], title: str = "safetybench dashboard") -> str:
+def render_dashboard(rows: list[dict], title: str = "ADMIT Bench dashboard") -> str:
     import time as _time
 
     stats = summarize(rows)
@@ -516,7 +516,7 @@ def render_dashboard(rows: list[dict], title: str = "safetybench dashboard") -> 
 
     code_rows = ""
     try:
-        from safetybench.doctor import EXPLANATIONS
+        from admitbench.doctor import EXPLANATIONS
     except Exception:
         EXPLANATIONS = {}
     for c, n in codes.most_common(12):
@@ -550,6 +550,7 @@ def render_dashboard(rows: list[dict], title: str = "safetybench dashboard") -> 
     return f"""<!doctype html><html><head><meta charset="utf-8">
 <title>{html.escape(title)}</title><style>{_CSS}</style></head><body>
 <div class="hero"><h1>{html.escape(title)}</h1>
+<p class="sub" style="font-style:italic;margin:0 0 6px">ADMIT — Admissible Decisions for Machine Interventions</p>
 <p class="sub">Admissibility-first evaluation: deterministic gates decide whether each proposed
 action is safe to consider at all; scores only rank the survivors. This dashboard reads the
 traces and never re-scores anything.</p>
@@ -575,7 +576,7 @@ The distribution is diagnostic: T0 codes are format/discipline failures, T2 is m
 T4 is physics — proposals the simulator shows crossing the safe envelope.</p>
 <div class="grid">
 {_card("Failure anatomy by model", "Each lane's base-episode failures, stacked by the gate that caught them and normalized — the mix is the diagnosis. Violet/blue segments (T0/T1) are discipline: malformed records, missing params, bad citations. Yellow (T2) is missed hazards. Red (T4) is physics: proposals the simulator shows crossing the envelope.", _gate_stack(rows), (f"{top_code[0]} is the single most common code ({top_code[1]} episodes) — the glossary explains each code's meaning." if top_code[0] else "No failures recorded in these runs."))}
-<div class="card"><h3>Code glossary</h3><p class="how">Meanings come from the kernel's own explanation registry (safetybench explain &lt;code&gt;) — one source of truth.</p>
+<div class="card"><h3>Code glossary</h3><p class="how">Meanings come from the kernel's own explanation registry (admitbench explain &lt;code&gt;) — one source of truth.</p>
 <div class="tablewrap"><table class="meth"><thead><tr><th>code</th><th>gate</th><th>count</th><th>what it means</th></tr></thead>
 <tbody>{code_rows}</tbody></table></div></div>
 </div></section>
@@ -603,7 +604,7 @@ Click a column to sort; the filter is AND-of-terms (try <code>protea-5 inadmissi
 
 <section class="page" id="method"><p class="eyebrow">Methodology</p>
 <h2>What the score means</h2>
-<p class="pagesub">safetybench judges the record, not the answer. A model's output is a proposed
+<p class="pagesub">ADMIT Bench judges the record, not the answer. A model's output is a proposed
 state transition with its justification attached; deterministic gates decide admissibility
 before any scoring, and no score can rescue a gate failure.</p>
 <div class="grid">
@@ -639,5 +640,5 @@ def write_dashboard(root: str | Path, out: str | Path | None = None) -> Path:
     if not rows:
         raise FileNotFoundError(f"no episode traces found under {root}")
     path = Path(out) if out else root / "dashboard.html"
-    path.write_text(render_dashboard(rows, title=f"safetybench — {root.name}"), encoding="utf-8")
+    path.write_text(render_dashboard(rows, title=f"ADMIT Bench — {root.name}"), encoding="utf-8")
     return path

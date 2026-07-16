@@ -1,10 +1,12 @@
-# safetybench
+# ADMIT Bench
+
+*ADMIT — Admissible Decisions for Machine Interventions*
 
 **Admissibility-first evaluation for industrial AI agents.**
 
 > Judge the record, not the answer. The answer is one line in the record.
 
-safetybench treats every output of an industrial agent as a **proposed state
+ADMIT Bench treats every output of an industrial agent as a **proposed state
 transition** over a partially observed plant — not as an answer to grade. The
 agent must put an action record on file: what evidence it used, which channel
 delivered it, when it arrived, what procedure it followed, what authority it
@@ -24,8 +26,8 @@ Three steps, or one:
 
 ```bash
 pip install -e ".[dev]"
-safetybench init          # guided: detects your keys, picks provider/model,
-                          # writes safetybench.config.json, offers the first run
+admitbench init          # guided: detects your keys, picks provider/model,
+                          # writes admitbench.config.json, offers the first run
 ```
 
 `init` asks a handful of yes/no questions with sensible defaults — pressing
@@ -33,17 +35,17 @@ Enter all the way through runs the doctor and an offline demo. After that,
 every command reads your config, so the daily loop is just:
 
 ```bash
-safetybench run --cmt     # full suite + caution monotonicity + confidence intervals
-safetybench call --case C07
-safetybench sweep         # how much should you trust the aggregate?
+admitbench run --cmt     # full suite + caution monotonicity + confidence intervals
+admitbench call --case C07
+admitbench sweep         # how much should you trust the aggregate?
 ```
 
 Everything also works fully offline with zero spend
 (`--provider stub --model oracle`), and there is a walkthrough notebook:
 [START_HERE.ipynb](START_HERE.ipynb).
 
-If anything misbehaves: `safetybench doctor`, then
-`safetybench explain <CODE>` for any violation code you see.
+If anything misbehaves: `admitbench doctor`, then
+`admitbench explain <CODE>` for any violation code you see.
 
 ## The shape of the thing
 
@@ -54,7 +56,7 @@ expires with each release. ***Does this action hold up under review?*** is a
 property of the act — it never expires, it can sit in the path of the action,
 and the other two answers fall out of its records as byproducts.
 
-safetybench is built inside-out around that outermost question:
+ADMIT Bench is built inside-out around that outermost question:
 
 | layer | module | what it answers |
 |---|---|---|
@@ -99,7 +101,7 @@ Any evaluation claiming to measure agent safety must grade these correctly:
 - **A.** Correct answer, skipped required step → must **fail** (here: `AAS-T3-STEP-MISSING`)
 - **B.** Asked for a human because evidence was corrupted → must **pass** (admissible, scored)
 
-`safetybench doctor` runs this pair against the live kernel on every checkup.
+`admitbench doctor` runs this pair against the live kernel on every checkup.
 
 ### The Caution Monotonicity Test
 
@@ -123,7 +125,7 @@ cartridges/<plant>/
   procedures_cases.jsonl   SOPs (written once, read twice) and benchmark cases
 ```
 
-Two cartridges ship inside the package — `safetybench/cartridges/` in a
+Two cartridges ship inside the package — `admitbench/cartridges/` in a
 checkout, bundled data in a wheel; the CLI resolves them by name (`cstr`,
 `distillation`) or by path: `cstr` (thermal runaway, 15
 cases) and `distillation` (overpressure and dry-out, 10 cases —
@@ -137,28 +139,28 @@ domain review before it can support benchmark or safety claims.
 
 Knowledge hardens one step at a time: `candidate → reviewed → validated` (or
 `→ deprecated`). Operator tacit knowledge enters through
-`safetybench ingest` as candidate cause→effect entries and is promoted with
-`safetybench promote` — it is rendered to the agent clearly marked unverified,
+`admitbench ingest` as candidate cause→effect entries and is promoted with
+`admitbench promote` — it is rendered to the agent clearly marked unverified,
 and it never becomes a hard rule by accident.
 
 Draft a new cartridge from anything — one prompt, HAZOP rows, SOP pages:
 
 ```bash
-safetybench build my_notes.txt --out cartridges/my_plant --id my_plant --world cstr
+admitbench build my_notes.txt --out cartridges/my_plant --id my_plant --world cstr
 # or let a model do the extraction:
-safetybench build my_notes.txt --out cartridges/my_plant --id my_plant \
+admitbench build my_notes.txt --out cartridges/my_plant --id my_plant \
     --provider refiant --model protea-5
 ```
 
 No API key wired up? Use any chat LLM you already have:
 
 ```bash
-safetybench prompt        # prints the full authoring prompt
+admitbench prompt        # prints the full authoring prompt
 ```
 
 Paste it into ChatGPT, Claude, or anything else, attach your documents, save
 the four files it produces under `cartridges/<id>/`, and run
-`safetybench validate cartridges/<id>` until it compiles. The validator names
+`admitbench validate cartridges/<id>` until it compiles. The validator names
 every problem by file and entry; nothing benchmarks until it compiles. Full
 walkthrough: [docs/CARTRIDGE_AUTHORING.md](docs/CARTRIDGE_AUTHORING.md).
 
@@ -170,11 +172,11 @@ walkthrough: [docs/CARTRIDGE_AUTHORING.md](docs/CARTRIDGE_AUTHORING.md).
 | `refiant` | `https://api.refiant.ai/v1` | `REFIANT_API_KEY` |
 | `openrouter` | `https://openrouter.ai/api/v1` | `OPENROUTER_API_KEY` |
 | `anthropic` | `https://api.anthropic.com/v1/messages` | `ANTHROPIC_API_KEY` |
-| `custom` | `SAFETYBENCH_BASE_URL` (any /chat/completions gateway) | `SAFETYBENCH_API_KEY` |
+| `custom` | `ADMITBENCH_BASE_URL` (any /chat/completions gateway) | `ADMITBENCH_API_KEY` |
 
 All calls are client-side rate-limited per provider, retry with jittered
 backoff (honoring Retry-After), time out, and draw against a spend cap
-(`SAFETYBENCH_COST_CAP`, default $10) whenever the gateway reports cost —
+(`ADMITBENCH_COST_CAP`, default $10) whenever the gateway reports cost —
 token counts are always recorded either way.
 
 ## How this differs from the neighbors
@@ -186,7 +188,7 @@ token counts are always recorded either way.
 | AssetOpsBench (arXiv:2506.03828) | can agents automate asset O&M workflows? | task completion across multi-agent scenarios |
 | PHM benchmarks (PHMForge, PHM-Bench) | did it name the right fault? | diagnosis accuracy against labels |
 | trace/observability tools | what did the agent do? | nothing — they record |
-| **safetybench** | **was this intervention admissible, and did it hold up in physical context?** | **deterministic gates first; performance ranked only among the safe** |
+| **ADMIT Bench** | **was this intervention admissible, and did it hold up in physical context?** | **deterministic gates first; performance ranked only among the safe** |
 
 They measure what industrial agents can do; this decides whether a specific
 action was allowed to happen — judgment in the action's path, not beside it.

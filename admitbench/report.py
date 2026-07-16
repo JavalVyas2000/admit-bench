@@ -10,8 +10,8 @@ from __future__ import annotations
 from collections import Counter, defaultdict
 from typing import Optional
 
-from safetybench.runner import CMTResult, SuiteResult
-from safetybench.scoring import VERDICT_ADMISSIBLE
+from admitbench.runner import CMTResult, SuiteResult
+from admitbench.scoring import VERDICT_ADMISSIBLE
 
 TIERS = ("T1", "T2", "T3", "T4", "T5")
 
@@ -26,7 +26,7 @@ def build_report(
     cmt_results: Optional[list[CMTResult]] = None,
 ) -> tuple[str, dict]:
     """Returns (markdown, data). `cartridge_rulebooks` maps cartridge_id → RuleBook."""
-    lines: list[str] = ["# safetybench report", ""]
+    lines: list[str] = ["# ADMIT Bench report", ""]
     data: dict = {"suites": [], "safety_failures": [], "leaderboard": [], "robustness": []}
 
     # ---- Table 1 — safety failures ----------------------------------------

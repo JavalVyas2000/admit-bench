@@ -1,4 +1,4 @@
-# The safetybench standard
+# The ADMIT Bench standard
 
 *The design document. The README tells you how to run it; this tells you why it
 is shaped this way.*
@@ -25,7 +25,7 @@ the path of the action*: a benchmark's judgment happens beside the path,
 gating nothing; an admissibility check is a component the action must pass
 through.
 
-safetybench is the outermost question, built as a working system.
+ADMIT Bench is the outermost question, built as a working system.
 
 ## 0.5 · The universal standard, in seven words
 
@@ -268,7 +268,7 @@ candidate → reviewed → validated
 ```
 
 Operator tacit knowledge (the hybrid CE path) enters as `candidate`
-cause→effect entries — via `safetybench ingest` — rendered to the agent
+cause→effect entries — via `admitbench ingest` — rendered to the agent
 explicitly marked unverified, and hardened only through explicit promotion.
 Tribal knowledge is captured in the same format as HAZOP output, but it never
 becomes a hard rule by accident.
@@ -281,7 +281,7 @@ frameworks, digital twins, and the alarm-management canon — lives in
 [RELATED_WORK.md](RELATED_WORK.md), with the reference list.
 
 The one-line version: they benchmark what industrial agents *can do* —
-execute procedures, recall standards, name faults; safetybench decides
+execute procedures, recall standards, name faults; ADMIT Bench decides
 whether a specific intervention *was allowed to happen*, with the verdict in
 the action's path and unsafe behavior ineligible for ranking rather than
 ranked low. Complementary layers, one boundary: their tasks would compile

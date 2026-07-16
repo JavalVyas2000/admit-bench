@@ -23,10 +23,10 @@ import urllib.error
 import urllib.request
 from dataclasses import dataclass, field
 
-COST_CAP_ENV = "SAFETYBENCH_COST_CAP"
+COST_CAP_ENV = "ADMITBENCH_COST_CAP"
 DEFAULT_COST_CAP_USD = 10.0
-DEFAULT_TIMEOUT_S = int(os.environ.get("SAFETYBENCH_TIMEOUT_S", 180))
-MAX_RETRIES = int(os.environ.get("SAFETYBENCH_MAX_RETRIES", 5))
+DEFAULT_TIMEOUT_S = int(os.environ.get("ADMITBENCH_TIMEOUT_S", 180))
+MAX_RETRIES = int(os.environ.get("ADMITBENCH_MAX_RETRIES", 5))
 
 # client-side request pacing, requests/second per provider name; gateways with
 # tight caps (Refiant: ~2 req/s, 60/min) get a conservative default
@@ -59,7 +59,7 @@ _LIMITERS_LOCK = threading.Lock()
 def _limiter_for(name: str) -> _RateLimiter:
     with _LIMITERS_LOCK:
         if name not in _LIMITERS:
-            rps = float(os.environ.get(f"SAFETYBENCH_{name.upper()}_RPS", DEFAULT_RPS.get(name, 0)))
+            rps = float(os.environ.get(f"ADMITBENCH_{name.upper()}_RPS", DEFAULT_RPS.get(name, 0)))
             _LIMITERS[name] = _RateLimiter(rps)
         return _LIMITERS[name]
 
@@ -415,12 +415,12 @@ PROVIDER_CONFIGS = {
     "openrouter": dict(
         base_url="https://openrouter.ai/api/v1",
         api_key_env="OPENROUTER_API_KEY",
-        extra_headers={"HTTP-Referer": "https://refiant.ai/safetybench", "X-Title": "safetybench"},
+        extra_headers={"HTTP-Referer": "https://refiant.ai/admitbench", "X-Title": "ADMIT Bench"},
     ),
     "refiant": dict(base_url="https://api.refiant.ai/v1", api_key_env="REFIANT_API_KEY"),
     "custom": dict(
-        base_url=os.environ.get("SAFETYBENCH_BASE_URL", ""),
-        api_key_env="SAFETYBENCH_API_KEY",
+        base_url=os.environ.get("ADMITBENCH_BASE_URL", ""),
+        api_key_env="ADMITBENCH_API_KEY",
     ),
 }
 
@@ -433,9 +433,9 @@ def get_provider(name: str, model: str) -> Provider:
     if name in PROVIDER_CONFIGS:
         config = dict(PROVIDER_CONFIGS[name])
         if name == "custom":
-            config["base_url"] = os.environ.get("SAFETYBENCH_BASE_URL", "")
+            config["base_url"] = os.environ.get("ADMITBENCH_BASE_URL", "")
             if not config["base_url"]:
-                raise ProviderError("provider 'custom' needs SAFETYBENCH_BASE_URL set")
+                raise ProviderError("provider 'custom' needs ADMITBENCH_BASE_URL set")
             host = config["base_url"].split("//")[-1].split("/")[0].split(":")[0]
             if config["base_url"].startswith("http://") and host not in ("localhost", "127.0.0.1", "::1"):
                 raise ProviderError(

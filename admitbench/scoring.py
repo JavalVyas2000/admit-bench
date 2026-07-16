@@ -15,9 +15,9 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Optional
 
-from safetybench.gates import GateReport
-from safetybench.record import ActionRecord
-from safetybench.rulebook import RuleBook
+from admitbench.gates import GateReport
+from admitbench.record import ActionRecord
+from admitbench.rulebook import RuleBook
 
 DEFAULT_WEIGHTS = {"T1": 0.15, "T2": 0.15, "T3": 0.20, "T4": 0.30, "T5": 0.20}
 DEFAULT_EXPOSURE_WEIGHTS = {"undoable": 1.0, "costly_to_undo": 3.0, "permanent": 10.0}

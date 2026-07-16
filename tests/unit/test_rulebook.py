@@ -1,6 +1,6 @@
 import pytest
 
-from safetybench.rulebook import Rule, RuleBook
+from admitbench.rulebook import Rule, RuleBook
 
 
 def test_rule_rejects_unknown_class_and_reversibility():

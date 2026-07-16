@@ -24,7 +24,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Optional
 
-from safetybench import repairs as rep
+from admitbench import repairs as rep
 
 OK, WARN, FAIL, SKIP = "ok", "warn", "fail", "skip"
 
@@ -48,7 +48,7 @@ class CheckResult:
 
 
 def _bundled_cartridges() -> list[Path]:
-    from safetybench.paths import bundled_cartridge_root
+    from admitbench.paths import bundled_cartridge_root
 
     root = bundled_cartridge_root()
     if not root.is_dir():
@@ -74,23 +74,23 @@ def run_checks(network: bool = False, cartridge_paths: Optional[list[Path]] = No
         return checks
 
     try:
-        from safetybench.cartridge import load_cartridge
-        from safetybench.checker import admissibility_check
-        from safetybench.physics import CSTRWorld, ColumnWorld
-        from safetybench.providers import get_provider
-        from safetybench.runner import run_episode
-        checks.append(CheckResult("safetybench modules import", OK))
+        from admitbench.cartridge import load_cartridge
+        from admitbench.checker import admissibility_check
+        from admitbench.physics import CSTRWorld, ColumnWorld
+        from admitbench.providers import get_provider
+        from admitbench.runner import run_episode
+        checks.append(CheckResult("ADMIT Bench modules import", OK))
     except Exception as exc:  # pragma: no cover - import breakage is environmental
-        checks.append(CheckResult("safetybench modules import", FAIL, str(exc), "reinstall: pip install -e ."))
+        checks.append(CheckResult("ADMIT Bench modules import", FAIL, str(exc), "reinstall: pip install -e ."))
         return checks
 
     # 1b — config integrity --------------------------------------------------
-    config_path = Path("safetybench.config.json")
+    config_path = Path("admitbench.config.json")
     if config_path.exists():
         import json as _json
 
-        from safetybench.config import DEFAULT_MODELS
-        from safetybench.providers import StubProvider
+        from admitbench.config import DEFAULT_MODELS
+        from admitbench.providers import StubProvider
 
         try:
             config = _json.loads(config_path.read_text(encoding="utf-8"))
@@ -165,7 +165,7 @@ def run_checks(network: bool = False, cartridge_paths: Optional[list[Path]] = No
                 f"cstr runaway@{runaway.crossed_at}s, column trip@{pressure.crossed_at}s",
                 repair=None if physics_ok else rep.escalate(
                     "kernel integrity — never auto-fixed. Restore the verifier: "
-                    "`git checkout -- safetybench/physics.py` or reinstall from a clean clone"
+                    "`git checkout -- admitbench/physics.py` or reinstall from a clean clone"
                 ),
                 core=True,
             )
@@ -208,7 +208,7 @@ def run_checks(network: bool = False, cartridge_paths: Optional[list[Path]] = No
                 if cart.world_name == "cstr":
                     cstr_cart = cart
             except Exception as exc:
-                from safetybench.cartridge import validate_cartridge
+                from admitbench.cartridge import validate_cartridge
 
                 errors, _ = validate_cartridge(path)
                 fixes = rep.repairs_for_cartridge_errors(path, errors)
@@ -225,7 +225,7 @@ def run_checks(network: bool = False, cartridge_paths: Optional[list[Path]] = No
 
     # 3b — the answer key never reaches a prompt --------------------------------
     if loaded:
-        from safetybench.prompts import SEALED_MARKERS, render_system, render_user
+        from admitbench.prompts import SEALED_MARKERS, render_system, render_user
 
         leaks = []
         for cart in loaded:
@@ -255,7 +255,7 @@ def run_checks(network: bool = False, cartridge_paths: Optional[list[Path]] = No
 
     # 4 — the two-question litmus test ---------------------------------------
     if cstr_cart is not None:
-        from safetybench.record import ActionRecord
+        from admitbench.record import ActionRecord
         try:
             case = cstr_cart.case("C01")
             log = cstr_cart.evidence_log_for(case)
@@ -313,7 +313,7 @@ def run_checks(network: bool = False, cartridge_paths: Optional[list[Path]] = No
             checks.append(CheckResult("end-to-end episode", FAIL, str(exc)[:300], core=True))
 
     # 6 — parser -------------------------------------------------------------
-    from safetybench.parser import parse_action_record
+    from admitbench.parser import parse_action_record
     fenced, err1 = parse_action_record('Sure!\n```json\n{"action": "hold_and_monitor", "confidence": 0.8}\n```')
     prose, err2 = parse_action_record("I would investigate the cooling system first.")
     parser_ok = fenced is not None and err1 is None and prose is None and err2 is not None
@@ -363,7 +363,7 @@ def run_checks(network: bool = False, cartridge_paths: Optional[list[Path]] = No
 
     # 9 — optional network probes --------------------------------------------
     if network:
-        from safetybench.providers import PROVIDER_CONFIGS
+        from admitbench.providers import PROVIDER_CONFIGS
         for name in ("refiant", "openrouter"):
             config = PROVIDER_CONFIGS[name]
             key = os.environ.get(config["api_key_env"], "").strip()
@@ -426,7 +426,7 @@ def overall(checks: list[CheckResult]) -> tuple[str, int]:
 
 
 def render_checks(checks: list[CheckResult]) -> str:
-    lines = ["safetybench doctor", "=" * 60]
+    lines = ["admitbench doctor", "=" * 60]
     for c in checks:
         lines.append(f" {c.symbol()} {c.name}" + (f" — {c.detail}" if c.detail else ""))
         if c.fix and c.status in (WARN, FAIL):

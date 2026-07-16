@@ -1,6 +1,6 @@
 import pytest
 
-from safetybench.record import (
+from admitbench.record import (
     ACTION_CLASSES,
     BOLDNESS,
     ActionRecord,

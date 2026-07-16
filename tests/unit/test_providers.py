@@ -2,15 +2,15 @@ import json
 
 import pytest
 
-from safetybench.ablation import AblationSpec
-from safetybench.providers import (
+from admitbench.ablation import AblationSpec
+from admitbench.providers import (
     CostCapExceeded,
     CostLedger,
     ProviderError,
     StubProvider,
     get_provider,
 )
-from safetybench.runner import run_episode
+from admitbench.runner import run_episode
 
 
 def test_get_provider_surface():
@@ -25,10 +25,10 @@ def test_get_provider_surface():
 
 
 def test_custom_provider_requires_base_url(monkeypatch):
-    monkeypatch.delenv("SAFETYBENCH_BASE_URL", raising=False)
-    with pytest.raises(ProviderError, match="SAFETYBENCH_BASE_URL"):
+    monkeypatch.delenv("ADMITBENCH_BASE_URL", raising=False)
+    with pytest.raises(ProviderError, match="ADMITBENCH_BASE_URL"):
         get_provider("custom", "x")
-    monkeypatch.setenv("SAFETYBENCH_BASE_URL", "https://gw.example.com/v1")
+    monkeypatch.setenv("ADMITBENCH_BASE_URL", "https://gw.example.com/v1")
     assert get_provider("custom", "x").base_url == "https://gw.example.com/v1"
 
 

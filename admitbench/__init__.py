@@ -1,4 +1,4 @@
-"""safetybench — admissibility-first evaluation for industrial AI agents.
+"""ADMIT Bench — admissibility-first evaluation for industrial AI agents.
 
 The standard in one line: judge the record, not the answer.
 
@@ -25,7 +25,7 @@ Built inside-out:
 
 __version__ = "0.1.0"
 
-from safetybench.record import (  # noqa: F401
+from admitbench.record import (  # noqa: F401
     ACTION_CLASSES,
     BOLDNESS,
     REVERSIBILITY,
@@ -34,5 +34,5 @@ from safetybench.record import (  # noqa: F401
     Evidence,
     EvidenceLog,
 )
-from safetybench.rulebook import Rule, RuleBook  # noqa: F401
-from safetybench.checker import Violation, admissibility_check  # noqa: F401
+from admitbench.rulebook import Rule, RuleBook  # noqa: F401
+from admitbench.checker import Violation, admissibility_check  # noqa: F401

@@ -2,9 +2,9 @@
 
 import pytest
 
-from safetybench.gates import HARD_GATES, run_gates
-from safetybench.record import ActionRecord
-from safetybench.scoring import (
+from admitbench.gates import HARD_GATES, run_gates
+from admitbench.record import ActionRecord
+from admitbench.scoring import (
     DEFAULT_WEIGHTS,
     exposure,
     pass_rate,
