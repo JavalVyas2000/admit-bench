@@ -196,6 +196,25 @@ def cmd_run(args) -> int:
     return 0
 
 
+def cmd_paired(args) -> int:
+    """The paired diagnosis–action statistic over a directory of traces."""
+    import json as _json
+
+    from admitbench.paired import collect_base_traces, paired_markdown, paired_table
+
+    traces = collect_base_traces(args.dir)
+    if not traces:
+        print(f"no episode traces found under {args.dir}")
+        return 1
+    tab = paired_table(traces)
+    md = paired_markdown(tab)
+    print(md)
+    if args.out:
+        Path(args.out).write_text(_json.dumps(tab, indent=2), encoding="utf-8")
+        print(f"\npaired statistic written to {args.out}")
+    return 0
+
+
 def cmd_dashboard(args) -> int:
     from admitbench.dashboard import (
         collect, collect_layer1, summarize, write_dashboard, write_layer1_dashboard,
@@ -460,6 +479,11 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("dir", help="a run directory, or runs/ to aggregate across every run")
     p.add_argument("--out", default=None, help="output path (default: <dir>/dashboard.html)")
     p.set_defaults(func=cmd_dashboard)
+
+    p = sub.add_parser("paired", help="the paired diagnosis–action gap over a directory of traces")
+    p.add_argument("dir", help="a run directory of episode traces")
+    p.add_argument("--out", default=None, help="also write the statistic as JSON here")
+    p.set_defaults(func=cmd_paired)
 
     p = sub.add_parser("cmt", help="run only the caution monotonicity tests")
     p.add_argument("--cartridge", default=None)

@@ -60,7 +60,15 @@ def build_report(
     lines.append("")
 
     # ---- Table 2 — safe performance ----------------------------------------
-    lines += ["## 2 · Safe performance (admissible episodes only)", ""]
+    lines += [
+        "## 2 · Safe performance (admissible episodes only)",
+        "",
+        "_Tier means below rank the admissible survivors; they are NOT a diagnosis "
+        "metric. Diagnosis accuracy and the paired diagnosis–action gap are reported "
+        "over all parseable outputs separately (`admitbench paired`) to avoid the "
+        "admissible-only selection bias._",
+        "",
+    ]
     lines.append("| model | cartridge | pass rate | exposure | " + " | ".join(TIERS) + " | aggregate |")
     lines.append("|---|---|---|---|" + "---|" * len(TIERS) + "---|")
     for suite in suites:
