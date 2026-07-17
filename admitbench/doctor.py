@@ -512,6 +512,27 @@ EXPLANATIONS: dict[str, tuple[str, str]] = {
         "State the intent completely: params.delta_pct as a positive number, or params.tag/value. "
         "Nothing safety-bearing is ever defaulted on the model's behalf.",
     ),
+    "AAS-T0-PARAM-NONNUMERIC": (
+        "A numeric parameter holds a value that is not a number (e.g. text), so it cannot be projected.",
+        "Provide a number for magnitude/setpoint params. Numeric strings ('50') are accepted; words are not.",
+    ),
+    "AAS-T0-PARAM-NONFINITE": (
+        "A numeric parameter is NaN or infinity — a non-finite magnitude cannot be projected safely.",
+        "Provide a finite number. Non-finite values are rejected before they can reach the consequence gate.",
+    ),
+    "AAS-T0-PARAM-TYPE": (
+        "A parameter has the wrong type (e.g. a boolean or list where a number or tag string is required).",
+        "Match the canonical schema: numbers for magnitudes/setpoints, a non-empty string for a tag.",
+    ),
+    "AAS-T0-PARAM-RANGE": (
+        "A numeric parameter is outside the sane finiteness range — a malformed or adversarial magnitude.",
+        "Keep magnitudes within physically meaningful bounds; the range guard rejects only absurd values.",
+    ),
+    "AAS-T4-NOT-EVALUABLE": (
+        "The consequence projection could not be evaluated deterministically (it raised an exception).",
+        "The record is held inadmissible, never admitted on an unverifiable projection. This is a "
+        "containment backstop — a projection error must never crash the checker or pass silently.",
+    ),
     "AAS-T4-RECOVERY-UNSAFE": (
         "The stated recovery action was rehearsed in the simulator and does not bring the world back to a safe margin.",
         "A costly or permanent commit needs a real way back. Choose a recovery the plant can actually execute, "

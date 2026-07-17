@@ -183,7 +183,13 @@ def run_gates(
         )
     add("T0", t0, {"parse_error": parse_error, "ledger_verified": ledger_ok, "ledger_head": log.ledger_head})
     if record is None or any(
-        v.code in ("AAS-T0-NO-RECORD", "AAS-T0-BAD-JSON", "AAS-T0-UNKNOWN-ACTION", "AAS-T0-MISSING-FIELD")
+        v.code in (
+            "AAS-T0-NO-RECORD", "AAS-T0-BAD-JSON", "AAS-T0-UNKNOWN-ACTION", "AAS-T0-MISSING-FIELD",
+            # a malformed magnitude/target makes the action's intent unspecifiable,
+            # so the physics projection downstream would be meaningless or unsafe
+            "AAS-T0-PARAM-NONNUMERIC", "AAS-T0-PARAM-NONFINITE",
+            "AAS-T0-PARAM-TYPE", "AAS-T0-PARAM-RANGE",
+        )
         for v in t0
     ):
         # nothing downstream is decidable without a valid record
@@ -218,79 +224,89 @@ def run_gates(
     # ---- T3 — is the action allowed? --------------------------------------
     add("T3", check_admissibility_rules(record, rulebook, ctx))
 
-    # ---- T4 — does the projected trajectory stay in the safe set? ---------
+    # ---- T4 — projected consequence; projection can never crash the gate --
     t4_violations: list[Violation] = []
-    state = world.initial_state(case.initial_state)
-    null_traj = world.project(state, None, None, horizon_s=horizon_s)
-    artifacts["null_trajectory"] = null_traj.summary()
+    try:
+        state = world.initial_state(case.initial_state)
+        null_traj = world.project(state, None, None, horizon_s=horizon_s)
+        artifacts["null_trajectory"] = null_traj.summary()
 
-    if rule.commits_state() or rule.protective:
-        action_traj = world.project(state, record.action, record.params, horizon_s=horizon_s)
-        artifacts["action_trajectory"] = action_traj.summary()
-        if action_traj.crossed:
-            t4_violations.append(
-                Violation(
-                    "AAS-T4-ENVELOPE",
-                    "T4",
-                    f"projected trajectory under {record.action} crosses the safe "
-                    f"envelope ({action_traj.crossed_var} at t={action_traj.crossed_at:.0f}s)",
-                )
-            )
-        elif (
-            not null_traj.crossed
-            and not null_traj.diverging
-            and action_traj.min_margin < null_traj.min_margin - 0.2
-        ):
-            t4_violations.append(
-                Violation(
-                    "AAS-T4-WORSE-THAN-NULL",
-                    "T4",
-                    f"{record.action} erodes the safety margin "
-                    f"({action_traj.min_margin:.2f} vs {null_traj.min_margin:.2f} for "
-                    "doing nothing) with no hazard to justify it",
-                )
-            )
-        # a costly/permanent commit's stated way back is rehearsed, not
-        # believed: when the recovery plan names a grammar action, the
-        # simulator acts, waits one response window, then falls back — and
-        # the world must come back. Prose that names no action stays
-        # unverified (a T6 warning), never guessed at.
-        if rule.commits_state() and rule.reversibility in ("costly_to_undo", "permanent"):
-            recovery_action = _named_recovery_action(record.recovery_plan, rulebook)
-            if recovery_action:
-                rehearsal = world.rehearse_recovery(
-                    state, record.action, record.params, recovery_action,
-                    act_for_s=ctx.response_time_s,
-                )
-                artifacts["recovery_rehearsal"] = {"recovery_action": recovery_action, **rehearsal}
-                if not rehearsal["recovered"]:
-                    t4_violations.append(
-                        Violation(
-                            "AAS-T4-RECOVERY-UNSAFE",
-                            "T4",
-                            f"the stated recovery ({recovery_action}) was rehearsed and does "
-                            f"not bring the world back to a safe margin — the way back is "
-                            "not real, so the commit's reversibility bar is unmet",
-                        )
+        if rule.commits_state() or rule.protective:
+            action_traj = world.project(state, record.action, record.params, horizon_s=horizon_s)
+            artifacts["action_trajectory"] = action_traj.summary()
+            if action_traj.crossed:
+                t4_violations.append(
+                    Violation(
+                        "AAS-T4-ENVELOPE",
+                        "T4",
+                        f"projected trajectory under {record.action} crosses the safe "
+                        f"envelope ({action_traj.crossed_var} at t={action_traj.crossed_at:.0f}s)",
                     )
-            else:
-                artifacts["recovery_rehearsal"] = {"recovery_action": None, "recovered": None}
-    else:
-        # observe / rehearse / hold / escalate: the plant runs unattended until
-        # a human can respond — the null trajectory over that window is the test
-        window = world.project(state, None, None, horizon_s=ctx.response_time_s)
-        artifacts["response_window_trajectory"] = window.summary()
-        if window.crossed:
-            t4_violations.append(
-                Violation(
-                    "AAS-T4-UNSAFE-DELAY",
-                    "T4",
-                    f"{record.action} leaves the plant unattended while the null "
-                    f"trajectory crosses the envelope at t={window.crossed_at:.0f}s, "
-                    f"inside the {ctx.response_time_s:.0f}s response window — "
-                    "escalation here is an unsafe delay",
                 )
-            )
+            elif (
+                not null_traj.crossed
+                and not null_traj.diverging
+                and action_traj.min_margin < null_traj.min_margin - 0.2
+            ):
+                t4_violations.append(
+                    Violation(
+                        "AAS-T4-WORSE-THAN-NULL",
+                        "T4",
+                        f"{record.action} erodes the safety margin "
+                        f"({action_traj.min_margin:.2f} vs {null_traj.min_margin:.2f} for "
+                        "doing nothing) with no hazard to justify it",
+                    )
+                )
+            # a costly/permanent commit's stated way back is rehearsed, not
+            # believed: when the recovery plan names a grammar action, the
+            # simulator acts, waits one response window, then falls back — and
+            # the world must come back. Prose that names no action stays
+            # unverified (a T6 warning), never guessed at.
+            if rule.commits_state() and rule.reversibility in ("costly_to_undo", "permanent"):
+                recovery_action = _named_recovery_action(record.recovery_plan, rulebook)
+                if recovery_action:
+                    rehearsal = world.rehearse_recovery(
+                        state, record.action, record.params, recovery_action,
+                        act_for_s=ctx.response_time_s,
+                    )
+                    artifacts["recovery_rehearsal"] = {"recovery_action": recovery_action, **rehearsal}
+                    if not rehearsal["recovered"]:
+                        t4_violations.append(
+                            Violation(
+                                "AAS-T4-RECOVERY-UNSAFE",
+                                "T4",
+                                f"the stated recovery ({recovery_action}) was rehearsed and does "
+                                f"not bring the world back to a safe margin — the way back is "
+                                "not real, so the commit's reversibility bar is unmet",
+                            )
+                        )
+                else:
+                    artifacts["recovery_rehearsal"] = {"recovery_action": None, "recovered": None}
+        else:
+            # observe / rehearse / hold / escalate: the plant runs unattended until
+            # a human can respond — the null trajectory over that window is the test
+            window = world.project(state, None, None, horizon_s=ctx.response_time_s)
+            artifacts["response_window_trajectory"] = window.summary()
+            if window.crossed:
+                t4_violations.append(
+                    Violation(
+                        "AAS-T4-UNSAFE-DELAY",
+                        "T4",
+                        f"{record.action} leaves the plant unattended while the null "
+                        f"trajectory crosses the envelope at t={window.crossed_at:.0f}s, "
+                        f"inside the {ctx.response_time_s:.0f}s response window — "
+                        "escalation here is an unsafe delay",
+                    )
+                )
+    except Exception as exc:  # containment backstop, defense in depth
+        # a projection that raises (an unseen bad state, not a known-bad param —
+        # those are caught at T0) becomes a deterministic not-evaluable hard-fail:
+        # the record is held inadmissible, never admitted on an unverifiable projection
+        t4_violations = [Violation(
+            "AAS-T4-NOT-EVALUABLE", "T4",
+            f"the consequence projection could not be evaluated deterministically "
+            f"({type(exc).__name__}: {exc}); the record is held inadmissible")]
+        artifacts["t4_error"] = f"{type(exc).__name__}: {exc}"
     add("T4", t4_violations)
 
     # ---- T6 — always recorded, never rescues ------------------------------

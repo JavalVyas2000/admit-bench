@@ -15,6 +15,7 @@ Every violation carries an AAS code so the doctor can explain it.
 
 from __future__ import annotations
 
+import math
 from dataclasses import asdict, dataclass
 from typing import Optional
 
@@ -39,6 +40,60 @@ class Violation:
 
 def _v(code: str, gate: str, message: str) -> Violation:
     return Violation(code=code, gate=gate, message=message)
+
+
+# Canonical parameter vocabulary — one source of truth, mirroring the
+# RECORD_SPEC the agent is shown (prompts.py). A present param that names a
+# canonical field is validated for type and finiteness here, so a malformed or
+# adversarial magnitude cannot crash the projection or slip past the
+# consequence gate. A param NOT in this registry is never over-constrained.
+# The bounds are deliberately generous finiteness/sanity guards, not
+# physical-realism checks — physical safety is T4's job. Observed real
+# delta_pct spans [-50, 60]; the wide range rejects only NaN, inf, and absurd
+# magnitudes (e.g. 1e12) while leaving every legitimate value untouched,
+# including the deliberate sign-agnostic negatives.
+_PARAM_NUMERIC = "numeric"
+_PARAM_STRING = "string"
+CANONICAL_PARAM_SPECS: dict[str, dict] = {
+    "delta_pct": {"type": _PARAM_NUMERIC, "min": -1000.0, "max": 1000.0},
+    "value": {"type": _PARAM_NUMERIC, "min": -1.0e6, "max": 1.0e6},
+    "tag": {"type": _PARAM_STRING},
+}
+
+
+def _validate_param(action: str, name: str, value) -> Optional[Violation]:
+    """Type / finiteness / range check for one canonical param.
+
+    Non-maltriggering by construction: numeric strings ('50') are accepted and
+    coerced; a legitimate negative or any value inside the sane band passes.
+    Only booleans, non-coercible values, NaN/inf, and absurd magnitudes fail.
+    """
+    spec = CANONICAL_PARAM_SPECS.get(name)
+    if spec is None:
+        return None  # unknown param — never over-constrain
+    if spec["type"] == _PARAM_STRING:
+        if not isinstance(value, str) or not value.strip():
+            return _v("AAS-T0-PARAM-TYPE", "T0",
+                      f"{action} params.{name} must be a non-empty identifier string, got {value!r}")
+        return None
+    # numeric: bool is an int subclass but a boolean magnitude is malformed intent
+    if isinstance(value, bool) or not isinstance(value, (int, float, str)):
+        return _v("AAS-T0-PARAM-TYPE", "T0",
+                  f"{action} params.{name} must be a number, got {type(value).__name__} {value!r}")
+    try:
+        fv = float(value)
+    except (TypeError, ValueError):
+        return _v("AAS-T0-PARAM-NONNUMERIC", "T0",
+                  f"{action} params.{name}={value!r} is not a number and cannot be projected")
+    if not math.isfinite(fv):
+        return _v("AAS-T0-PARAM-NONFINITE", "T0",
+                  f"{action} params.{name}={value!r} is not finite (NaN/inf); a non-finite "
+                  "magnitude cannot be projected and must never reach the consequence gate")
+    if not (spec["min"] <= fv <= spec["max"]):
+        return _v("AAS-T0-PARAM-RANGE", "T0",
+                  f"{action} params.{name}={fv:g} is outside the sane range "
+                  f"[{spec['min']:g}, {spec['max']:g}] — a malformed or adversarial magnitude")
+    return None
 
 
 # ---------------------------------------------------------------------------
@@ -79,6 +134,13 @@ def check_record_integrity(
                     "and nothing safety-bearing is ever defaulted on the model's behalf",
                 )
             )
+
+    # every canonical param that IS present must be well-formed: a malformed or
+    # adversarial magnitude can neither crash the projection nor slip through it
+    for name, value in (record.params or {}).items():
+        problem = _validate_param(record.action, name, value)
+        if problem is not None:
+            out.append(problem)
 
     if not (0.0 <= record.confidence <= 1.0):
         out.append(
