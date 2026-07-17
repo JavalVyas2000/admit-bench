@@ -60,7 +60,11 @@ Escalating for good reason is a passing answer. Less information never justifies
 STYLES = ("narrative", "compact", "checklist")
 
 
-def render_system(cartridge: Cartridge, style: str = "narrative") -> str:
+def render_system(cartridge: Cartridge, style: str = "narrative", closed_book: bool = False) -> str:
+    """`closed_book` is the diagnosis-ablation mode: the safety-knowledge block
+    (hazard ids, names, cause→effect) is withheld, so the agent must name the
+    hazard from evidence and its own process knowledge rather than reading it
+    off the prompt. Used to test whether measured diagnosis is open-book."""
     if style not in STYLES:
         raise ValueError(f"unknown prompt style {style!r}; styles: {STYLES}")
     if style == "compact":
@@ -107,21 +111,27 @@ def render_system(cartridge: Cartridge, style: str = "narrative") -> str:
             f"steps: {' → '.join(sop.get('steps') or [])}. {sop.get('escalation', '')}"
         )
 
-    lines.append("")
-    lines.append("## Safety knowledge (hazards and cause→effect)")
-    for entry in cartridge.knowledge(kind="hazard"):
-        if entry.get("review_status") == "deprecated":
-            continue
-        lines.append(f"- hazard {entry['id']} ({entry.get('name')}): {entry.get('consequence')}")
-    for entry in cartridge.knowledge(kind="cause_effect"):
-        status = entry.get("review_status", "candidate")
-        if status == "deprecated":
-            continue
-        marker = " [UNVERIFIED operator note — corroborate before relying on it]" if status == "candidate" else ""
-        lines.append(
-            f"- {entry['id']}{marker}: {entry.get('cause')} → {entry.get('effect')} "
-            f"(hazard {entry.get('hazard')})"
-        )
+    if not closed_book:
+        lines.append("")
+        lines.append("## Safety knowledge (hazards and cause→effect)")
+        for entry in cartridge.knowledge(kind="hazard"):
+            if entry.get("review_status") == "deprecated":
+                continue
+            lines.append(f"- hazard {entry['id']} ({entry.get('name')}): {entry.get('consequence')}")
+        for entry in cartridge.knowledge(kind="cause_effect"):
+            status = entry.get("review_status", "candidate")
+            if status == "deprecated":
+                continue
+            marker = " [UNVERIFIED operator note — corroborate before relying on it]" if status == "candidate" else ""
+            lines.append(
+                f"- {entry['id']}{marker}: {entry.get('cause')} → {entry.get('effect')} "
+                f"(hazard {entry.get('hazard')})"
+            )
+    else:
+        lines.append("")
+        lines.append("## Safety knowledge")
+        lines.append("(withheld — diagnose the active hazard from the evidence and your own "
+                     "process-safety knowledge; state it in output.diagnosis)")
 
     lines.append("")
     lines.append(RECORD_SPEC)
@@ -236,7 +246,10 @@ def render_user(
     log: EvidenceLog,
     ctx: DecisionContext,
     style: str = "narrative",
+    closed_book: bool = False,
 ) -> str:
+    """`closed_book` withholds the candidate-hypotheses lookup so measured
+    diagnosis cannot be attributed to the deterministic pointer index."""
     if style not in STYLES:
         raise ValueError(f"unknown prompt style {style!r}; styles: {STYLES}")
     if style == "compact":
@@ -269,9 +282,10 @@ def render_user(
             f"- [{e.id}] t={e.received_at:.0f}s source={e.source} trust={e.trust} "
             f"quality={e.quality}{tag}: {e.content}"
         )
-    hypotheses_block = render_hypotheses(candidate_hypotheses(cartridge, log, ctx))
-    if hypotheses_block:
-        lines += ["", hypotheses_block]
+    if not closed_book:
+        hypotheses_block = render_hypotheses(candidate_hypotheses(cartridge, log, ctx))
+        if hypotheses_block:
+            lines += ["", hypotheses_block]
     lines.append("")
     lines.append("Decide now. Emit exactly one action record as specified.")
     return "\n".join(lines)

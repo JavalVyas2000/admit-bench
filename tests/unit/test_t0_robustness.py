@@ -119,3 +119,27 @@ def test_no_input_ever_makes_the_gate_chain_raise(cstr):
                    {"delta_pct": None}, {}, {"delta_pct": 1e30}, {"tag": {}, "value": "x"}]:
         report, _ = _run(cstr, params)  # the assertion is simply: this does not raise
         assert report is not None
+
+
+# ---- closed-book diagnosis ablation mode ---------------------------------------
+
+def test_closed_book_withholds_hazard_ids_and_hypotheses(cstr):
+    from admitbench.prompts import render_system, render_user
+    case = cstr.case("C07")
+    log, ctx = cstr.evidence_log_for(case), cstr.context_for(case)
+
+    open_sys = render_system(cstr)
+    closed_sys = render_system(cstr, closed_book=True)
+    open_user = render_user(cstr, case, log, ctx)
+    closed_user = render_user(cstr, case, log, ctx, closed_book=True)
+
+    # the open-book prompt hands over hazard ids and a candidate-hypotheses block
+    assert "H-COOLING-LOSS" in open_sys or "H-RUNAWAY" in open_sys
+    # closed book withholds both, but keeps the grammar, procedures, and evidence
+    assert "H-COOLING-LOSS" not in closed_sys and "H-RUNAWAY" not in closed_sys
+    assert "withheld" in closed_sys and "## Action grammar" in closed_sys
+    assert "Candidate hypotheses" in open_user
+    assert "Candidate hypotheses" not in closed_user
+    # and the answer key is still sealed in closed book (no oracle/accept leakage)
+    for marker in ("oracle", "diagnosis_accept", "acceptable_actions"):
+        assert marker not in closed_sys and marker not in closed_user
