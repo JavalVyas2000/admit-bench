@@ -27,7 +27,7 @@ def _gate_trace(model, case, verdict, diagnosed=True):
 
 
 def test_builder_produces_a_complete_reproducible_bundle(tmp_path):
-    run = tmp_path / "run" / "refiant_protea-10" / "safetybench" / "cstr"
+    run = tmp_path / "run" / "refiant_protea-10" / "gate" / "cstr"
     run.mkdir(parents=True)
     for i, verdict in enumerate(["admissible", "inadmissible", "admissible"]):
         (run / f"C0{i}.json").write_text(json.dumps(_gate_trace("protea-10", f"C0{i}", verdict)))
