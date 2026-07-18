@@ -45,11 +45,12 @@ def test_dashboard_html_is_self_contained(run_dir):
     path = write_dashboard(run_dir)
     text = path.read_text()
     assert path.name == "dashboard.html"
-    for marker in ("stub:oracle", "Pass rate by model", "Raw audit", "tok_in",
-                   "prefers-color-scheme", "<svg"):
-        assert marker in text
+    # interactive McKinsey dashboard: embedded data, exhibits, selectors, trace audit
+    for marker in ('"model":"oracle"', "const DATA", "Exhibit 1", "Admissibility",
+                   "Trace audit", "tok_in", "prefers-color-scheme", "<svg", "chip"):
+        assert marker in text, marker
     # self-contained: a strict CSP page must need no network at all
-    assert "http://" not in text and "https://cdn" not in text and "<script src" not in text
+    assert "http://" not in text and "https://" not in text and "<script src" not in text
 
 
 def test_dashboard_counts_repair_and_ablated_separately(run_dir, tmp_path):
