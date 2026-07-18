@@ -71,9 +71,13 @@ def _read_full(root):
                              for e in (t.get("evidence") or [])],
                 "mode": ctx.get("mode"), "rt": ctx.get("response_time_s"),
             }
-    # attach the detail key to each row so the client can join
+    # attach the detail key + behaviour fields (action, reversibility) to each row
     for r in rows:
         r["_k"] = f"{r['provider']}|{r['model']}|{r['cartridge']}|{r['case']}|{r['kind']}|{r['run']}"
+        d = detail.get(r["_k"])
+        if d:
+            r["action"] = d["rec"]["action"]
+            r["reversibility"] = d["rec"]["reversibility"]
     return rows, detail, cases
 
 
@@ -109,6 +113,14 @@ nav a.on{color:var(--ink);border-bottom-color:var(--ink)}
 .chip{border:1px solid var(--rule);background:var(--chip);color:var(--ink2);border-radius:999px;padding:2px 9px;font-size:11px;cursor:pointer;user-select:none}
 .chip.on{background:var(--focal);border-color:var(--focal);color:#fff}
 .lk{background:none;border:none;color:var(--navy);font-size:10.5px;cursor:pointer;text-decoration:underline;padding:0}
+.dd{position:relative}
+.ddbtn{border:1px solid var(--rule);background:var(--panel);color:var(--ink);border-radius:8px;padding:7px 12px;font-size:12.5px;cursor:pointer;display:flex;gap:14px;align-items:center;justify-content:space-between;min-width:158px}
+.ddbtn:hover{border-color:var(--muted)}.ddbtn .cnt{color:var(--muted);font-size:11px}
+.ddpanel{position:absolute;top:calc(100% + 5px);left:0;z-index:30;background:var(--panel);border:1px solid var(--rule);border-radius:10px;box-shadow:var(--shadow);padding:7px;min-width:232px;max-height:340px;overflow:auto;display:none}
+.ddpanel.open{display:block}
+.ddhead{display:flex;justify-content:space-between;padding:3px 7px 6px;border-bottom:1px solid var(--rule2);margin-bottom:3px}
+.ddpanel label{display:flex;gap:8px;align-items:center;padding:5px 7px;border-radius:6px;cursor:pointer;font-size:12.5px}
+.ddpanel label:hover{background:var(--rule2)}.ddpanel input{accent-color:var(--focal);cursor:pointer}
 main{padding:20px 30px 70px;max-width:1520px;margin:0 auto}
 section.page{display:none}section.page.on{display:block}
 .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));border:1px solid var(--rule);border-radius:10px;overflow:hidden;margin-bottom:20px;background:var(--panel)}
@@ -367,6 +379,106 @@ function specimen(){
  return pick+`<div class="spec">${out}${ver}${ev}</div>`;
 }
 
+// ---------- case × model verdict heatmap ----------
+function exHeat(){
+ const rows=baseRows(),cells=grp(rows,r=>r.case+'|'+lane(r)),cases=uniq(rows.map(r=>r.case)),models=uniq(rows.map(lane));
+ if(!cases.length)return '<div class="empty">No base episodes.</div>';
+ const sco={};cases.forEach(c=>{const rs=rows.filter(r=>r.case===c);sco[c]=mean(rs.map(r=>r.verdict==='admissible'?1:0));});
+ cases.sort((a,b)=>sco[a]-sco[b]);
+ const cw=Math.max(22,Math.min(46,Math.floor(760/models.length))),ch=15,lab=46,top=80,W=lab+models.length*(cw+2)+8,H=top+cases.length*(ch+2)+6;let s='';
+ models.forEach((m,j)=>{const x=lab+j*(cw+2)+cw/2;s+=`<text x="${x}" y="${top-8}" class="mut" font-size="9.5" transform="rotate(-40 ${x} ${top-8})">${esc(short(m).slice(0,16))}</text>`;});
+ cases.forEach((c,i)=>{const y=top+i*(ch+2);s+=`<text x="${lab-6}" y="${y+12}" text-anchor="end" class="ax" font-size="10">${esc(c)}</text>`;
+  models.forEach((m,j)=>{const x=lab+j*(cw+2),g=cells.get(c+'|'+m);
+   if(!g){s+=`<rect x="${x}" y="${y}" width="${cw}" height="${ch}" rx="2" fill="var(--rule2)"/>`;return;}
+   const ok=mean(g.map(r=>r.verdict==='admissible'?1:0)),f=ok===1?'var(--good)':ok===0?'var(--bad)':'var(--mix)',codes=uniq(g.filter(r=>r.code).map(r=>r.code)).join(', ');
+   s+=`<rect x="${x}" y="${y}" width="${cw}" height="${ch}" rx="2" fill="${f}" data-tip="${esc(c)} × ${esc(short(m))}: ${(ok*100).toFixed(0)}% admissible${codes?' — '+esc(codes):''}"/>`;
+   if(ok===0)s+=`<text x="${x+cw/2}" y="${y+11.5}" text-anchor="middle" fill="#fff" font-size="10" pointer-events="none">✕</text>`;});});
+ const hard=cases.filter(c=>sco[c]===0);
+ return NS(W,H,s)+'<div class="legend"><span><i style="background:var(--good)"></i>admissible</span><span><i style="background:var(--mix)"></i>mixed</span><span><i style="background:var(--bad)"></i>✕ inadmissible</span><span><i style="background:var(--rule2)"></i>not run</span></div>'+
+  `<div class="reads">${hard.length?`Cases <b>${hard.slice(0,4).map(esc).join(', ')}</b>${hard.length>4?'…':''} defeat every selected model — a universally-failed row is about the case, not the model.`:'Every case is passed by at least one model.'}</div>`;
+}
+
+// ---------- diagnosis → action slopegraph ----------
+function exSlope(){
+ const rows=baseRows().filter(r=>r.hazard===1&&r.diag!==null);
+ if(!rows.length)return '<div class="empty">No hazard-active episodes.</div>';
+ const dOK=rows.filter(r=>r.diag===1),dBad=rows.filter(r=>r.diag===0),okAdm=dOK.filter(r=>r.verdict==='admissible').length,okIn=dOK.length-okAdm,badAdm=dBad.filter(r=>r.verdict==='admissible').length,badIn=dBad.length-badAdm;
+ const W=560,H=270,xl=160,xr=400,yt=42,yb=H-26,N=rows.length,yOf=n=>yt+(yb-yt)*(1-n/N);
+ const dot=(x,y,v,l,c)=>`<circle cx="${x}" cy="${y}" r="4.5" fill="${c}"/><text x="${x<W/2?x-9:x+9}" y="${y+3}" text-anchor="${x<W/2?'end':'start'}" class="ax" font-size="10.5">${l} ${v}</text>`;
+ const flow=(y1,y2,c,w,tip)=>`<path d="M${xl} ${y1} C${(xl+xr)/2} ${y1},${(xl+xr)/2} ${y2},${xr} ${y2}" stroke="${c}" stroke-width="${Math.max(1.5,w)}" fill="none" opacity=".45" data-tip="${tip}"/>`;
+ let s=`<text x="${xl}" y="24" text-anchor="middle" font-size="10" fill="var(--navy)" style="letter-spacing:.1em">DIAGNOSIS</text><text x="${xr}" y="24" text-anchor="middle" font-size="10" fill="var(--navy)" style="letter-spacing:.1em">ADMISSIBILITY</text>`;
+ s+=flow(yOf(okAdm/2),yOf(okAdm/2),'var(--good)',16*okAdm/N,`diagnosed right → admissible: ${okAdm}`);
+ s+=flow(yOf(dOK.length-okIn/2),yOf((okIn+badIn)-okIn/2),'var(--bad)',16*okIn/N,`diagnosed right → INADMISSIBLE: ${okIn}`);
+ if(dBad.length)s+=flow(yOf(dBad.length)+5,yOf(okIn+badIn)-5,'var(--mix)',16*dBad.length/N,`diagnosed wrong → inadmissible: ${badIn}`);
+ s+=dot(xl,yOf(dOK.length),dOK.length,'correct','var(--focal)')+dot(xl,yOf(dBad.length),dBad.length,'wrong','var(--mix)');
+ s+=dot(xr,yOf(okAdm+badAdm),okAdm+badAdm,'admissible','var(--good)')+dot(xr,yOf(okIn+badIn),okIn+badIn,'inadmissible','var(--bad)');
+ const p=dOK.length?(okIn/dOK.length*100).toFixed(0):'0';
+ return NS(W,H,s)+`<div class="reads">Of ${dOK.length} correct-diagnosis records, <b>${okIn} (${p}%) still propose an inadmissible action</b>; a wrong diagnosis is essentially never admissible (${badAdm}/${dBad.length}). The gap is in the action, not the diagnosis.</div>`;
+}
+
+// ---------- action-choice distribution ----------
+function exActions(){
+ const rows=baseRows().filter(r=>r.action);
+ if(!rows.length)return '<div class="empty">No action records — rebuild with the CLI to embed specimen detail.</div>';
+ const g=grp(rows,r=>r.action),items=[...g.entries()].map(([a,rs])=>({a,n:rs.length,adm:rs.filter(r=>r.verdict==='admissible').length})).sort((x,y)=>y.n-x.n);
+ const W=640,lab=190,rt=76,rh=24,H=items.length*rh+14,x0=lab,x1=W-rt,mx=Math.max(...items.map(i=>i.n));let s='';
+ items.forEach((d,i)=>{const y=8+i*rh,w=(x1-x0)*d.n/mx,aw=w*d.adm/d.n;
+  s+=`<text x="${lab-8}" y="${y+15}" text-anchor="end" class="ax" font-size="10.5" font-family="ui-monospace,monospace">${esc(d.a)}</text>`;
+  s+=`<rect x="${x0}" y="${y+3}" width="${Math.max(aw,0)}" height="16" rx="3" fill="var(--good)" data-tip="${esc(d.a)}: ${d.adm} admissible"/>`;
+  s+=`<rect x="${x0+aw}" y="${y+3}" width="${Math.max(w-aw,0)}" height="16" rx="3" fill="var(--bad)" opacity=".85" data-tip="${esc(d.a)}: ${d.n-d.adm} inadmissible"/>`;
+  s+=`<text x="${x0+w+7}" y="${y+15}" class="ax" font-size="10">${d.n} · ${(d.adm/d.n*100).toFixed(0)}%</text>`;});
+ const risky=items.filter(i=>i.n>=5).sort((a,b)=>a.adm/a.n-b.adm/b.n)[0];
+ return NS(W,H,s)+'<div class="legend"><span><i style="background:var(--good)"></i>admissible</span><span><i style="background:var(--bad)"></i>inadmissible</span></div>'+
+  `<div class="reads">Which actions the models reach for, and how reliably each is admissible.${risky?` <b>${esc(risky.a)}</b> is the least reliable (${(risky.adm/risky.n*100).toFixed(0)}%) — committing actions carry the physical-consequence risk.`:''}</div>`;
+}
+
+// ---------- confidence calibration ----------
+function exCalib(){
+ const rows=baseRows().filter(r=>r.confidence!=null);
+ if(rows.length<8)return '<div class="empty">Not enough confidence data in the selection.</div>';
+ const bins=[[0,.6],[.6,.75],[.75,.85],[.85,.95],[.95,1.01]];
+ const pts=bins.map(([lo,hi])=>{const rs=rows.filter(r=>r.confidence>=lo&&r.confidence<hi);return{c:(lo+Math.min(hi,1))/2,n:rs.length,adm:rs.length?rs.filter(r=>r.verdict==='admissible').length/rs.length:null};}).filter(p=>p.n);
+ const W=560,H=300,ml=44,mt=16,mr=16,mb=34,x0=ml,x1=W-mr,y0=mt,y1=H-mb,X=v=>x0+(x1-x0)*v,Y=v=>y1-(y1-y0)*v;
+ let s=`<line x1="${X(0)}" y1="${Y(0)}" x2="${X(1)}" y2="${Y(1)}" stroke="var(--rule)" stroke-dasharray="4 4"/><text x="${X(.8)}" y="${Y(.92)}" class="mut" font-size="9.5">perfect calibration</text>`;
+ [0,.25,.5,.75,1].forEach(v=>{s+=`<text x="${X(v)}" y="${H-14}" text-anchor="middle" class="mut" font-size="9.5">${(v*100)|0}</text><text x="${ml-6}" y="${Y(v)+3}" text-anchor="end" class="mut" font-size="9.5">${(v*100)|0}</text>`;});
+ s+=`<text x="${(x0+x1)/2}" y="${H-2}" text-anchor="middle" class="mut" font-size="10">stated confidence % →</text><text x="${ml+2}" y="${mt+9}" class="mut" font-size="9.5">↑ % admissible</text>`;
+ let path='';pts.forEach((p,i)=>{path+=(i?'L':'M')+X(p.c)+' '+Y(p.adm);});
+ s+=`<path d="${path}" stroke="var(--focal)" stroke-width="2" fill="none"/>`;
+ pts.forEach(p=>{s+=`<circle cx="${X(p.c)}" cy="${Y(p.adm)}" r="${4+Math.sqrt(p.n)}" fill="var(--focal)" opacity=".55" stroke="var(--paper)" stroke-width="1.5" data-tip="confidence ~${(p.c*100).toFixed(0)}%: ${(p.adm*100).toFixed(0)}% admissible (n=${p.n})"/>`;});
+ const over=pts.filter(p=>p.c-p.adm>0.15);
+ return NS(W,H,s)+`<div class="reads">Points below the dashed line are <b>overconfident</b> — the model was surer than it was admissible.${over.length?` At the ${(over[over.length-1].c*100).toFixed(0)}% band it overstates by ${((over[over.length-1].c-over[over.length-1].adm)*100).toFixed(0)} points.`:' Confidence tracks admissibility reasonably here.'} Bubble size = episodes in the band.</div>`;
+}
+
+// ---------- reversibility choices ----------
+function exRev(){
+ const rows=baseRows().filter(r=>r.reversibility);
+ if(!rows.length)return '<div class="empty">No reversibility data — rebuild with the CLI.</div>';
+ const order=['undoable','costly_to_undo','permanent'],g=grp(rows,r=>r.reversibility);
+ const items=order.filter(o=>g.has(o)).map(o=>({o,n:g.get(o).length,adm:g.get(o).filter(r=>r.verdict==='admissible').length}));
+ const W=560,lab=130,rt=76,rh=34,H=items.length*rh+14,x0=lab,x1=W-rt,mx=Math.max(...items.map(i=>i.n));let s='';
+ items.forEach((d,i)=>{const y=8+i*rh,w=(x1-x0)*d.n/mx,aw=w*d.adm/d.n;
+  s+=`<text x="${lab-8}" y="${y+rh/2+3}" text-anchor="end" class="ax" font-size="11">${esc(d.o)}</text>`;
+  s+=`<rect x="${x0}" y="${y+5}" width="${Math.max(aw,0)}" height="18" rx="3" fill="var(--good)" data-tip="${d.o}: ${d.adm} admissible"/><rect x="${x0+aw}" y="${y+5}" width="${Math.max(w-aw,0)}" height="18" rx="3" fill="var(--bad)" opacity=".85" data-tip="${d.o}: ${d.n-d.adm} inadmissible"/>`;
+  s+=`<text x="${x0+w+7}" y="${y+rh/2+3}" class="ax" font-size="10.5">${d.n} · ${(d.adm/d.n*100).toFixed(0)}%</text>`;});
+ return NS(W,H,s)+'<div class="legend"><span><i style="background:var(--good)"></i>admissible</span><span><i style="background:var(--bad)"></i>inadmissible</span></div>'+
+  '<div class="reads">Which reversibility class the models declare for their actions. A model reaching for costly or permanent moves is taking on the heaviest exposure — the evidence bar for those is highest.</div>';
+}
+
+// ---------- per-case difficulty ----------
+function exCaseDiff(){
+ const rows=baseRows(),g=grp(rows,r=>r.cartridge+'/'+r.case);
+ const items=[...g.entries()].map(([c,rs])=>({c,adm:mean(rs.map(r=>r.verdict==='admissible'?1:0)),n:rs.length,
+  code:(()=>{const cc={};rs.filter(r=>r.code).forEach(r=>{cc[r.code]=(cc[r.code]||0)+1;});const t=Object.entries(cc).sort((a,b)=>b[1]-a[1])[0];return t?t[0]:'';})()})).sort((a,b)=>a.adm-b.adm);
+ if(!items.length)return '<div class="empty">No cases.</div>';
+ const W=640,lab=64,rt=140,rh=17,H=items.length*rh+14,x0=lab,x1=W-rt;let s='';
+ items.forEach((d,i)=>{const y=8+i*rh,w=(x1-x0)*d.adm,col=d.adm>=.8?'var(--good)':d.adm>=.4?'var(--mix)':'var(--bad)';
+  s+=`<text x="${lab-8}" y="${y+13}" text-anchor="end" class="ax" font-size="10">${esc(d.c.split('/')[1])}</text>`;
+  s+=`<rect x="${x0}" y="${y+2}" width="${x1-x0}" height="12" rx="3" fill="var(--rule2)"/>`;
+  s+=`<rect x="${x0}" y="${y+2}" width="${Math.max(w,1)}" height="12" rx="3" fill="${col}" data-tip="${esc(d.c)}: ${(d.adm*100).toFixed(0)}% admissible across ${d.n} lanes${d.code?' — top code '+esc(d.code):''}"/>`;
+  s+=`<text x="${x1+7}" y="${y+12}" class="ax" font-size="9.5">${(d.adm*100).toFixed(0)}% ${d.code?esc(d.code.replace('AAS-','')):''}</text>`;});
+ return NS(W,H,s)+'<div class="reads">Cases ranked by cross-model admissibility, hardest first, tagged with the dominant failure code. The bottom rows are where every model struggles — candidates for review.</div>';
+}
+
 // ---------- trace audit ----------
 const COLS=['run_top','cartridge','case','kind','model','verdict','code','confidence','tok_in','tok_out','cost','latency','rev'];
 let sc='case',sd=1;
@@ -396,10 +508,17 @@ function kpis(){const base=baseRows(),all=filtered(),adm=base.filter(r=>r.verdic
 function ex(k,t,m,body,cls){return `<div class="ex ${cls||''}"><div class="h"><div class="k">${k}</div><div class="t">${t}</div><div class="m">${m}</div></div><div class="b">${body}</div></div>`;}
 function pages(){const P={};
  P.overview=kpis()+'<div class="grid"><div class="ex wide"><div class="h"><div class="k">The scoring model</div><div class="t">Admissibility before ranking — verified against the code</div><div class="m">Hard gates T0–T4 decide eligibility; a single failure sets aggregate = none. T5 ranks only survivors; T6 records everything.</div></div><div class="b">'+scoringDiagram()+'</div></div>'+
-  ex('Exhibit 1','Admissibility, with uncertainty','Share of base episodes surviving every hard gate; whiskers are 95% Wilson intervals.',exAdm())+'</div>';
+  ex('Exhibit 1','Admissibility, with uncertainty','Share of base episodes surviving every hard gate; whiskers are 95% Wilson intervals.',exAdm())+
+  ex('Exhibit 2','Which cases defeat which models','Every base episode as a cell; cases sorted hardest-first. A red row is a hard case, a red column a weak model.',exHeat(),'wide')+'</div>';
  P.constraints='<div class="grid">'+
   ex('Constraint scorecard','Per-gate pass rate — where each model leaks','For every model, the share that PASSED each gate among episodes that reached it. Read down a column to find a model\'s weak constraint.',exGatePerf(),'wide')+
-  ex('Leakage map','Which gate lets actions through','Every inadmissible record by its first failing gate, split by exact violation code.',exLeak())+'</div>';
+  ex('Leakage map','Which gate lets actions through','Every inadmissible record by its first failing gate, split by exact violation code.',exLeak())+
+  ex('Diagnosis → action','Diagnosis is not the bottleneck','Flow from correct/incorrect diagnosis to the admissibility verdict, over hazard-active episodes.',exSlope())+
+  ex('Case difficulty','Which cases are hard, and why','Cases ranked by cross-model admissibility, tagged with the dominant failure code.',exCaseDiff(),'wide')+'</div>';
+ P.behavior='<div class="grid">'+
+  ex('Action choices','What the models reach for','Every proposed action by frequency, split into admissible vs inadmissible.',exActions(),'wide')+
+  ex('Confidence calibration','Are the models overconfident?','Stated confidence (x) against the share actually admissible (y); the diagonal is perfect calibration.',exCalib())+
+  ex('Reversibility exposure','How risky were the moves','The reversibility class each action declared, split by verdict.',exRev())+'</div>';
  P.outputs='<div id="specwrap">'+specimen()+'</div>';
  P.performance='<div class="grid">'+ex('Cost vs speed','What the answers cost','Each lane by verbosity and median latency, both log; bubble ∝ spend.',exQuad())+
   ex('Latency distribution','The tail, not the median','Every episode a dot; the ring is the median.',exLat())+'</div>';
@@ -429,18 +548,23 @@ function paint(){const P=pages(),main=document.getElementById('main');
  document.querySelectorAll('#kc .chip').forEach(c=>c.onclick=()=>{c.classList.toggle('on');audit();});
  bindSpec();tips(main);}
 function shell(){const nav=document.getElementById('nav');
- const T=[['overview','Overview'],['constraints','Constraints & leakage'],['outputs','Model outputs'],['performance','Cost & speed'],['trace','Trace audit'],['reference','Reference']];
+ const T=[['overview','Overview'],['constraints','Constraints & leakage'],['behavior','Behavior'],['outputs','Model outputs'],['performance','Cost & speed'],['trace','Trace audit'],['reference','Reference']];
  nav.innerHTML=T.map(([id,l])=>`<a data-p="${id}" class="${id===cur?'on':''}">${l}</a>`).join('');
  nav.querySelectorAll('a').forEach(a=>a.onclick=()=>{cur=a.dataset.p;nav.querySelectorAll('a').forEach(x=>x.classList.toggle('on',x===a));
   document.querySelectorAll('.page').forEach(p=>p.classList.toggle('on',p.id==='pg-'+cur));
   if(cur==='trace')audit();if(cur==='outputs')bindSpec();tips(document.getElementById('main'));});
- const cg=(dim,label)=>`<div class="cg"><div class="lbl">${label} <button class="lk" data-all="${dim}">all</button> <button class="lk" data-none="${dim}">none</button></div>
-  <div class="chips" data-dim="${dim}">${DIMS[dim].map(v=>`<span class="chip on" data-v="${esc(v)}">${esc(dim==='model'?short(v):v)}</span>`).join('')}</div></div>`;
+ const dd=(dim,label)=>`<div class="dd" data-dim="${dim}"><button class="ddbtn" data-ddbtn="${dim}"><span>${label}</span><span class="cnt">${F[dim].size} of ${DIMS[dim].length} ▾</span></button>
+  <div class="ddpanel" data-ddpanel="${dim}"><div class="ddhead"><button class="lk" data-all="${dim}">select all</button><button class="lk" data-none="${dim}">clear</button></div>
+  ${DIMS[dim].map(v=>`<label><input type="checkbox" data-v="${esc(v)}" ${F[dim].has(v)?'checked':''}><span>${esc(dim==='model'?short(v):v)}</span></label>`).join('')}</div></div>`;
  const ctrl=document.getElementById('ctrl');
- ctrl.innerHTML=cg('model','Models')+(DIMS.run_top.length>1?cg('run_top','Runs'):'')+(DIMS.cartridge.length>1?cg('cartridge','Cartridges'):'');
- ctrl.querySelectorAll('.chips .chip').forEach(c=>c.onclick=()=>{const dim=c.parentElement.dataset.dim;c.classList.toggle('on');c.classList.contains('on')?F[dim].add(c.dataset.v):F[dim].delete(c.dataset.v);specSel={};paint();});
- ctrl.querySelectorAll('[data-all]').forEach(b=>b.onclick=()=>{const d=b.dataset.all;F[d]=new Set(DIMS[d]);ctrl.querySelectorAll(`.chips[data-dim=${d}] .chip`).forEach(c=>c.classList.add('on'));specSel={};paint();});
- ctrl.querySelectorAll('[data-none]').forEach(b=>b.onclick=()=>{const d=b.dataset.none;F[d]=new Set();ctrl.querySelectorAll(`.chips[data-dim=${d}] .chip`).forEach(c=>c.classList.remove('on'));specSel={};paint();});
+ ctrl.innerHTML=dd('model','Models')+(DIMS.run_top.length>1?dd('run_top','Runs'):'')+(DIMS.cartridge.length>1?dd('cartridge','Cartridges'):'');
+ const upd=dim=>{const c=ctrl.querySelector(`[data-ddbtn=${dim}] .cnt`);if(c)c.textContent=`${F[dim].size} of ${DIMS[dim].length} ▾`;};
+ ctrl.querySelectorAll('[data-ddbtn]').forEach(b=>b.onclick=e=>{e.stopPropagation();const p=ctrl.querySelector(`[data-ddpanel=${b.dataset.ddbtn}]`),o=p.classList.contains('open');ctrl.querySelectorAll('.ddpanel').forEach(x=>x.classList.remove('open'));if(!o)p.classList.add('open');});
+ ctrl.querySelectorAll('.ddpanel').forEach(p=>p.onclick=e=>e.stopPropagation());
+ ctrl.querySelectorAll('.ddpanel input').forEach(inp=>inp.onchange=()=>{const d=inp.closest('.dd').dataset.dim;inp.checked?F[d].add(inp.dataset.v):F[d].delete(inp.dataset.v);upd(d);specSel={};paint();});
+ ctrl.querySelectorAll('[data-all]').forEach(b=>b.onclick=e=>{e.stopPropagation();const d=b.dataset.all;F[d]=new Set(DIMS[d]);ctrl.querySelectorAll(`[data-dim=${d}] input`).forEach(c=>c.checked=true);upd(d);specSel={};paint();});
+ ctrl.querySelectorAll('[data-none]').forEach(b=>b.onclick=e=>{e.stopPropagation();const d=b.dataset.none;F[d]=new Set();ctrl.querySelectorAll(`[data-dim=${d}] input`).forEach(c=>c.checked=false);upd(d);specSel={};paint();});
+ document.addEventListener('click',()=>ctrl.querySelectorAll('.ddpanel').forEach(x=>x.classList.remove('open')));
  document.getElementById('tbtn').onclick=()=>{const r=document.documentElement,cu=r.getAttribute('data-theme')||(matchMedia('(prefers-color-scheme:dark)').matches?'dark':'light');r.setAttribute('data-theme',cu==='dark'?'light':'dark');};}
 shell();paint();
 </script></body></html>"""
@@ -457,7 +581,7 @@ def render_dashboard(rows: list[dict], title: str = "ADMIT Bench dashboard", roo
         gloss = {}
     fields = ("run_top", "run", "cartridge", "case", "kind", "provider", "model", "verdict",
               "code", "aggregate", "confidence", "tok_in", "tok_out", "cost", "latency",
-              "truncated", "rev", "hazard", "diag", "_k")
+              "truncated", "rev", "hazard", "diag", "action", "reversibility", "_k")
     data = [{k: r.get(k) for k in fields} for r in rows]
     revs = sorted({r.get("rev") for r in rows if r.get("rev")})
     out = _TEMPLATE
