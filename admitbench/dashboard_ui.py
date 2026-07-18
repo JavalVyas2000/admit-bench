@@ -1,429 +1,470 @@
-"""The interactive dashboard — McKinsey-exhibit styling, client-side.
+"""The interactive dashboard — see the outputs, the constraints, the leakage.
 
-One self-contained HTML file (no CDN, no framework). The episode records are
-embedded as JSON and every exhibit + the trace audit is rendered in-browser,
-so the model / run / cartridge selectors in the sticky control bar re-filter
-everything at once. Exhibits are analytical, not flat bars: admissibility with
-Wilson intervals, a case×model verdict matrix, a gate-failure Marimekko, a
-diagnosis→action slopegraph, a cost/latency quadrant, and a latency-distribution
-strip. Layout is responsive via viewBox scaling.
+One self-contained HTML file (no CDN, no framework). Every episode's full
+detail — the model's proposed action record, its raw output, the gate-by-gate
+verdict with violation messages, the evidence it was given — is embedded and
+rendered in-browser. The sticky selectors (model / run / cartridge) re-filter
+everything at once.
 
-This module only reads traces (the rows from dashboard.collect); it never
-re-scores. A dashboard that disagrees with the report is a bug.
+Six views: an Overview that explains the scoring model, a Constraints view
+that shows per-gate performance and where each model leaks, an Outputs view
+that shows what the model actually produced episode by episode, Cost & speed,
+the Trace audit, and a Reference glossary of every violation code.
+
+This module only reads traces; it never re-scores.
 """
 from __future__ import annotations
 
 import html
 import json
 import time
+from pathlib import Path
 
-# validated categorical palette (dataviz validator, light surface) for the five
-# gates T0..T4 — fixed order, never cycled. Status hues are reserved.
+GATE_ORDER = ["T0", "T1", "T2", "T3", "T4", "T6"]
+
+
+def _read_full(root):
+    """Rich per-episode records + a per-case evidence map, for the specimen
+    viewer. Falls back gracefully: fields absent → the viewer says so."""
+    from admitbench.dashboard import collect
+    rows = collect(root)  # base audit fields, deduped logic already correct
+
+    detail, cases = {}, {}
+    for f in sorted(Path(root).rglob("*.json")):
+        if f.parent.name == "layer1" or f.name.startswith(("cmt_", "_summary", "report")):
+            continue
+        try:
+            t = json.loads(f.read_text(encoding="utf-8"))
+        except (json.JSONDecodeError, OSError):
+            continue
+        if "score" not in t or "case_id" not in t:
+            continue
+        style = t.get("prompt_style", "narrative")
+        model = t.get("model", "?") + (f"@{style}" if style != "narrative" else "")
+        run_rel = str(f.parent.relative_to(root)) or "."
+        key = f"{t.get('provider')}|{model}|{(t.get('cartridge') or {}).get('id')}|{t.get('case_id')}|{'ablated' if t.get('ablation') else ('repair' if t.get('attempt')==2 else 'base')}|{run_rel}"
+        rec = t.get("action_record") or {}
+        out = rec.get("output") or {}
+        gv = []
+        for g in (t.get("gates") or {}).get("results", []):
+            v = g.get("violations") or []
+            gv.append({"t": g.get("tier"), "p": g.get("passed"),
+                       "c": v[0]["code"] if v else "", "m": v[0]["message"] if v else "",
+                       "info": g.get("info") or {}})
+        detail[key] = {
+            "rec": {"action": rec.get("action"), "params": rec.get("params") or {},
+                    "hazard_id": out.get("hazard_id"), "diagnosis": out.get("diagnosis"),
+                    "confidence": rec.get("confidence"), "reversibility": rec.get("reversibility"),
+                    "recovery": rec.get("recovery_plan"), "cited": rec.get("cited_evidence") or [],
+                    "checks": rec.get("checks_performed") or [], "rationale": rec.get("rationale")},
+            "raw": (t.get("raw_model_text") or "")[:1400],
+            "parse_error": t.get("parse_error"),
+            "gv": gv,
+            "tiers": (t.get("score") or {}).get("tiers") or {},
+        }
+        ck = f"{(t.get('cartridge') or {}).get('id')}/{t.get('case_id')}"
+        if ck not in cases:
+            ctx = t.get("context") or {}
+            cases[ck] = {
+                "evidence": [{"id": e.get("id"), "content": e.get("content"), "source": e.get("source"),
+                              "trust": e.get("trust"), "quality": e.get("quality"), "tag": e.get("tag")}
+                             for e in (t.get("evidence") or [])],
+                "mode": ctx.get("mode"), "rt": ctx.get("response_time_s"),
+            }
+    # attach the detail key to each row so the client can join
+    for r in rows:
+        r["_k"] = f"{r['provider']}|{r['model']}|{r['cartridge']}|{r['case']}|{r['kind']}|{r['run']}"
+    return rows, detail, cases
+
+
 _TEMPLATE = r"""<!doctype html><html lang="en"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>__TITLE__</title>
+<meta name="viewport" content="width=device-width, initial-scale=1"><title>__TITLE__</title>
 <style>
-:root{
- --paper:#ffffff; --ink:#0f2438; --ink2:#5b6b7f; --muted:#8a97a6; --rule:#e4e8ec;
- --rule2:#eef1f4; --navy:#1b3a5b; --focal:#1b3a5b; --ctx:#c8d2dc;
- --g0:#2f6f9f; --g1:#188a72; --g2:#c98a1e; --g3:#7a5aa6; --g4:#c24a3f;
- --good:#188a72; --bad:#c24a3f; --mix:#c98a1e; --panel:#ffffff; --chip:#f1f4f7;
- --shadow:0 1px 2px rgba(16,35,56,.06),0 8px 24px rgba(16,35,56,.05);
-}
-@media (prefers-color-scheme:dark){:root{
- --paper:#12191f; --ink:#eaeef2; --ink2:#a9b6c2; --muted:#7f8c98; --rule:#28323b;
- --rule2:#1e262d; --navy:#7fb0d8; --focal:#7fb0d8; --ctx:#3a4650; --panel:#171f26;
- --chip:#1d262e; --g0:#4a90c2; --g1:#2fae90; --g2:#e0a93f; --g3:#a08ad6; --g4:#e0685c;
- --good:#2fae90; --bad:#e0685c; --mix:#e0a93f;}}
-:root[data-theme=dark]{--paper:#12191f;--ink:#eaeef2;--ink2:#a9b6c2;--muted:#7f8c98;
- --rule:#28323b;--rule2:#1e262d;--navy:#7fb0d8;--focal:#7fb0d8;--ctx:#3a4650;--panel:#171f26;
- --chip:#1d262e;--g0:#4a90c2;--g1:#2fae90;--g2:#e0a93f;--g3:#a08ad6;--g4:#e0685c;
- --good:#2fae90;--bad:#e0685c;--mix:#e0a93f;}
-:root[data-theme=light]{--paper:#ffffff;--ink:#0f2438;--ink2:#5b6b7f;--muted:#8a97a6;
- --rule:#e4e8ec;--rule2:#eef1f4;--navy:#1b3a5b;--focal:#1b3a5b;--ctx:#c8d2dc;--panel:#fff;
- --chip:#f1f4f7;--g0:#2f6f9f;--g1:#188a72;--g2:#c98a1e;--g3:#7a5aa6;--g4:#c24a3f;
- --good:#188a72;--bad:#c24a3f;--mix:#c98a1e;}
+:root{--paper:#fff;--ink:#0f2438;--ink2:#54657a;--muted:#8a97a6;--rule:#e5e9ed;--rule2:#f0f3f6;
+ --navy:#1b3a5b;--focal:#1b3a5b;--chip:#f2f5f8;--good:#188a72;--bad:#c24a3f;--mix:#c98a1e;
+ --g0:#2f6f9f;--g1:#188a72;--g2:#c98a1e;--g3:#7a5aa6;--g4:#c24a3f;--panel:#fff;
+ --shadow:0 1px 2px rgba(16,35,56,.05),0 6px 20px rgba(16,35,56,.05);}
+:root[data-theme=dark]{--paper:#11181e;--ink:#e9eef2;--ink2:#a6b3bf;--muted:#7c8894;--rule:#27313a;
+ --rule2:#1b232a;--navy:#7fb0d8;--focal:#7fb0d8;--chip:#1c242b;--good:#2fae90;--bad:#e0685c;--mix:#e0a93f;
+ --g0:#4a90c2;--g1:#2fae90;--g2:#e0a93f;--g3:#a08ad6;--g4:#e0685c;--panel:#161d24;}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--paper:#11181e;--ink:#e9eef2;--ink2:#a6b3bf;
+ --muted:#7c8894;--rule:#27313a;--rule2:#1b232a;--navy:#7fb0d8;--focal:#7fb0d8;--chip:#1c242b;
+ --good:#2fae90;--bad:#e0685c;--mix:#e0a93f;--g0:#4a90c2;--g1:#2fae90;--g2:#e0a93f;--g3:#a08ad6;--g4:#e0685c;--panel:#161d24;}}
 *{box-sizing:border-box}
-body{margin:0;background:var(--paper);color:var(--ink);
- font:14px/1.5 "Helvetica Neue",Arial,-apple-system,system-ui,sans-serif;
+body{margin:0;background:var(--paper);color:var(--ink);font:14px/1.5 "Helvetica Neue",Arial,system-ui,sans-serif;
  font-feature-settings:"tnum" 1;-webkit-font-smoothing:antialiased}
-.masthead{border-bottom:2px solid var(--ink);padding:22px 32px 14px;display:flex;
- align-items:flex-end;justify-content:space-between;gap:20px;flex-wrap:wrap}
-.masthead h1{font-size:20px;margin:0;letter-spacing:-.01em;font-weight:800}
-.masthead .tag{color:var(--ink2);font-size:12.5px;margin-top:3px;max-width:640px}
-.masthead .meta{color:var(--muted);font-size:11px;text-align:right;white-space:nowrap}
-.themebtn{border:1px solid var(--rule);background:var(--panel);color:var(--ink2);
- border-radius:6px;padding:5px 10px;font-size:11px;cursor:pointer;margin-top:6px}
-nav{position:sticky;top:0;z-index:20;background:var(--paper);border-bottom:1px solid var(--rule);
- padding:0 32px;display:flex;gap:2px;overflow-x:auto}
-nav a{padding:11px 15px;color:var(--ink2);text-decoration:none;font-weight:600;font-size:12.5px;
- border-bottom:2px solid transparent;white-space:nowrap;cursor:pointer}
+.mast{border-bottom:2px solid var(--ink);padding:20px 30px 12px;display:flex;justify-content:space-between;
+ align-items:flex-end;gap:18px;flex-wrap:wrap}
+.mast h1{font-size:19px;margin:0;font-weight:800;letter-spacing:-.01em}
+.mast .tag{color:var(--ink2);font-size:12px;margin-top:2px;max-width:660px}
+.mast .meta{color:var(--muted);font-size:10.5px;text-align:right}
+.tbtn{border:1px solid var(--rule);background:var(--panel);color:var(--ink2);border-radius:6px;padding:5px 9px;font-size:11px;cursor:pointer;margin-top:5px}
+nav{position:sticky;top:0;z-index:20;background:var(--paper);border-bottom:1px solid var(--rule);padding:0 30px;display:flex;gap:2px;overflow-x:auto}
+nav a{padding:10px 14px;color:var(--ink2);text-decoration:none;font-weight:600;font-size:12.5px;border-bottom:2px solid transparent;white-space:nowrap;cursor:pointer}
 nav a.on{color:var(--ink);border-bottom-color:var(--ink)}
-.controls{position:sticky;top:41px;z-index:19;background:var(--paper);border-bottom:1px solid var(--rule);
- padding:10px 32px;display:flex;gap:20px;flex-wrap:wrap;align-items:center}
-.ctl{display:flex;flex-direction:column;gap:5px}
-.ctl .lbl{font-size:9.5px;letter-spacing:.11em;text-transform:uppercase;color:var(--muted);font-weight:700}
-.chips{display:flex;gap:5px;flex-wrap:wrap;max-width:640px}
-.chip{border:1px solid var(--rule);background:var(--chip);color:var(--ink2);border-radius:999px;
- padding:3px 10px;font-size:11.5px;cursor:pointer;user-select:none;transition:all .12s}
+.ctrl{position:sticky;top:40px;z-index:19;background:var(--paper);border-bottom:1px solid var(--rule);padding:9px 30px;display:flex;gap:18px;flex-wrap:wrap;align-items:flex-start}
+.cg{display:flex;flex-direction:column;gap:4px}
+.cg .lbl{font-size:9px;letter-spacing:.1em;text-transform:uppercase;color:var(--muted);font-weight:700}
+.chips{display:flex;gap:4px;flex-wrap:wrap;max-width:680px}
+.chip{border:1px solid var(--rule);background:var(--chip);color:var(--ink2);border-radius:999px;padding:2px 9px;font-size:11px;cursor:pointer;user-select:none}
 .chip.on{background:var(--focal);border-color:var(--focal);color:#fff}
-.chip.mini{padding:2px 8px;font-size:11px}
-.linkbtn{background:none;border:none;color:var(--navy);font-size:11px;cursor:pointer;text-decoration:underline;padding:0}
-main{padding:22px 32px 70px;max-width:1500px;margin:0 auto}
+.lk{background:none;border:none;color:var(--navy);font-size:10.5px;cursor:pointer;text-decoration:underline;padding:0}
+main{padding:20px 30px 70px;max-width:1520px;margin:0 auto}
 section.page{display:none}section.page.on{display:block}
-.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:0;
- border:1px solid var(--rule);border-radius:10px;overflow:hidden;margin-bottom:24px;background:var(--panel)}
-.kpi{padding:14px 18px;border-right:1px solid var(--rule)}
-.kpi:last-child{border-right:none}
-.kpi b{display:block;font-size:24px;font-weight:800;letter-spacing:-.02em}
-.kpi span{color:var(--muted);font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;font-weight:600}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));border:1px solid var(--rule);border-radius:10px;overflow:hidden;margin-bottom:20px;background:var(--panel)}
+.kpi{padding:12px 16px;border-right:1px solid var(--rule)}.kpi:last-child{border-right:none}
+.kpi b{display:block;font-size:22px;font-weight:800;letter-spacing:-.02em}
+.kpi span{color:var(--muted);font-size:10px;letter-spacing:.05em;text-transform:uppercase;font-weight:600}
 .kpi small{color:var(--ink2);font-size:11px}
-.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(460px,1fr));gap:22px}
-.exhibit{background:var(--panel);border:1px solid var(--rule);border-radius:12px;padding:0;overflow:hidden;box-shadow:var(--shadow)}
-.exhibit .head{padding:16px 18px 12px;border-bottom:1px solid var(--rule2)}
-.exhibit .kick{font-size:9.5px;letter-spacing:.13em;text-transform:uppercase;color:var(--navy);font-weight:800}
-.exhibit .title{font-size:15.5px;font-weight:700;margin:3px 0 0;letter-spacing:-.01em;line-height:1.32}
-.exhibit .mech{color:var(--ink2);font-size:11.5px;margin:6px 0 0}
-.exhibit .body{padding:14px 18px 6px}
-.exhibit .foot{padding:8px 18px 13px;color:var(--muted);font-size:10.5px;border-top:1px solid var(--rule2)}
-.legend{display:flex;gap:14px;flex-wrap:wrap;color:var(--ink2);font-size:11px;margin-top:8px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(440px,1fr));gap:20px}
+.ex{background:var(--panel);border:1px solid var(--rule);border-radius:12px;overflow:hidden;box-shadow:var(--shadow)}
+.ex.wide{grid-column:1/-1}
+.ex .h{padding:15px 18px 11px;border-bottom:1px solid var(--rule2)}
+.ex .k{font-size:9px;letter-spacing:.12em;text-transform:uppercase;color:var(--navy);font-weight:800}
+.ex .t{font-size:15px;font-weight:700;margin:3px 0 0;letter-spacing:-.01em;line-height:1.3}
+.ex .m{color:var(--ink2);font-size:11.5px;margin:5px 0 0}
+.ex .b{padding:14px 18px}
+.reads{border-left:3px solid var(--navy);background:color-mix(in srgb,var(--navy) 6%,transparent);padding:7px 11px;border-radius:0 7px 7px 0;font-size:12px;margin-top:12px}
+.reads b{color:var(--navy)}
+.legend{display:flex;gap:13px;flex-wrap:wrap;color:var(--ink2);font-size:11px;margin-top:9px}
 .legend i{display:inline-block;width:11px;height:11px;border-radius:3px;margin-right:5px;vertical-align:-1px}
-svg{width:100%;height:auto;display:block;overflow:visible}
-svg text{fill:var(--ink)}svg .mut{fill:var(--muted)}svg .ax{fill:var(--ink2)}
-.tools{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin:6px 0 12px}
-input.q,select.sel{background:var(--panel);color:var(--ink);border:1px solid var(--rule);border-radius:8px;
- padding:7px 11px;font-size:12.5px}
-input.q{min-width:260px}
+svg{width:100%;height:auto;display:block}svg text{fill:var(--ink)}svg .mut{fill:var(--muted)}svg .ax{fill:var(--ink2)}
+/* scoring model diagram */
+.scoring{border:1px solid var(--rule);border-radius:12px;background:var(--panel);padding:16px;box-shadow:var(--shadow)}
+.layer{border:1.5px solid var(--rule);border-radius:11px;padding:12px 14px;margin-top:0}
+.layer.t6{border-color:var(--muted)}.layer.hard{border-color:var(--bad);margin-top:12px}.layer.t5{border-color:var(--navy);margin-top:12px}
+.lrow{display:flex;justify-content:space-between;gap:14px;align-items:baseline}
+.lname{font-family:ui-monospace,Menlo,monospace;font-size:12px;color:var(--g1);font-weight:600}
+.lprop{color:var(--muted);font-size:10.5px;text-align:right;max-width:280px}
+.lq{font-weight:700;font-size:13.5px;margin:5px 0 2px}
+.lsub{color:var(--ink2);font-size:11px;font-family:ui-monospace,monospace}
+.gate{border:1px solid var(--rule2);border-radius:8px;padding:9px 11px;margin-top:9px}
+.gate .lname{color:var(--g1)}
+.formula{font-family:ui-monospace,monospace;font-size:12.5px;color:var(--navy);margin-top:7px;font-weight:600}
+.thru{text-align:center;color:var(--muted);font-size:11px;margin:9px 0}
+/* specimen */
+.spec{display:grid;grid-template-columns:1.1fr 1fr;gap:18px}
+@media(max-width:860px){.spec{grid-template-columns:1fr}}
+.card{background:var(--panel);border:1px solid var(--rule);border-radius:11px;padding:14px 16px;box-shadow:var(--shadow)}
+.card h4{margin:0 0 10px;font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--navy)}
+.kv{display:grid;grid-template-columns:120px 1fr;gap:4px 10px;font-size:12.5px}
+.kv dt{color:var(--muted)}.kv dd{margin:0;color:var(--ink)}
+.mono{font-family:ui-monospace,Menlo,monospace;font-size:12px}
+.badge{display:inline-block;padding:2px 9px;border-radius:999px;font-size:11px;font-weight:700}
+.badge.ok{background:color-mix(in srgb,var(--good) 16%,transparent);color:var(--good)}
+.badge.no{background:color-mix(in srgb,var(--bad) 16%,transparent);color:var(--bad)}
+.ladder{display:flex;flex-direction:column;gap:6px}
+.step{display:flex;gap:10px;align-items:flex-start;padding:8px 10px;border:1px solid var(--rule2);border-radius:8px}
+.step.fail{border-color:var(--bad);background:color-mix(in srgb,var(--bad) 6%,transparent)}
+.step.leak{box-shadow:0 0 0 2px var(--bad)}
+.step .tier{font-family:ui-monospace,monospace;font-weight:700;min-width:26px}
+.step .msg{font-size:11.5px;color:var(--ink2)}
+.step .mark{font-weight:800}.step .mark.ok{color:var(--good)}.step .mark.no{color:var(--bad)}
+.ev{font-size:11.5px;padding:6px 9px;border-radius:7px;border:1px solid var(--rule2);margin-top:5px}
+.ev.cited{border-color:var(--navy);background:color-mix(in srgb,var(--navy) 5%,transparent)}
+.ev .meta{color:var(--muted);font-size:10px}
+.pick{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:14px}
+select.sel,input.q{background:var(--panel);color:var(--ink);border:1px solid var(--rule);border-radius:8px;padding:7px 10px;font-size:12.5px}
+input.q{min-width:240px}
+details{margin-top:10px}summary{cursor:pointer;color:var(--navy);font-size:11.5px}
+pre.raw{background:var(--rule2);border-radius:8px;padding:11px;font-size:11px;white-space:pre-wrap;overflow:auto;max-height:340px;margin-top:8px}
 .tw{overflow:auto;border:1px solid var(--rule);border-radius:10px;max-height:70vh}
 table{border-collapse:collapse;width:100%;font-size:12px;white-space:nowrap}
 th,td{padding:6px 10px;border-bottom:1px solid var(--rule2);text-align:left}
-th{position:sticky;top:0;background:var(--panel);cursor:pointer;user-select:none;font-size:10.5px;
- letter-spacing:.04em;text-transform:uppercase;color:var(--ink2);z-index:1}
-tbody tr:hover{background:var(--rule2)}
-td.fail{color:var(--bad);font-weight:700}
-.tip{position:fixed;pointer-events:none;background:var(--ink);color:var(--paper);padding:6px 9px;
- border-radius:6px;font-size:11.5px;opacity:0;transition:opacity .1s;z-index:50;max-width:280px;box-shadow:var(--shadow)}
-.reads{border-left:3px solid var(--navy);background:color-mix(in srgb,var(--navy) 6%,transparent);
- padding:7px 11px;border-radius:0 7px 7px 0;font-size:12px;color:var(--ink);margin-top:12px}
-.method p{color:var(--ink2);max-width:820px}.method b{color:var(--ink)}
-code{background:var(--rule2);border-radius:4px;padding:1px 5px;font-size:11.5px}
-.empty{color:var(--muted);padding:30px;text-align:center;font-size:13px}
+th{position:sticky;top:0;background:var(--panel);cursor:pointer;font-size:10px;text-transform:uppercase;letter-spacing:.04em;color:var(--ink2);z-index:1}
+tbody tr:hover{background:var(--rule2)}td.fail{color:var(--bad);font-weight:700}
+.gtable th,.gtable td{text-align:center}.gtable td.lane{text-align:left;font-weight:600}
+.ref h3{font-size:14px;margin:20px 0 8px}.ref p{color:var(--ink2);max-width:840px}
+.ref table td:first-child{font-family:ui-monospace,monospace;font-size:11.5px;white-space:nowrap}
+.tip{position:fixed;pointer-events:none;background:var(--ink);color:var(--paper);padding:6px 9px;border-radius:6px;font-size:11.5px;opacity:0;transition:opacity .1s;z-index:50;max-width:300px}
+.empty{color:var(--muted);padding:26px;text-align:center}
+@media(max-width:760px){main,nav,.ctrl,.mast{padding-left:16px;padding-right:16px}.kpis{grid-template-columns:repeat(2,1fr)}}
 </style></head><body>
-<div class="masthead">
- <div><h1>__TITLE__</h1>
- <div class="tag">Admissibility-first evaluation. Deterministic gates decide whether each proposed action
- is safe to consider; scores only rank the survivors. This view reads the traces and never re-scores.</div></div>
- <div><div class="meta">Generated __GENERATED__ · code rev __REVS__<br>Source: ADMIT Bench episode traces</div>
- <button class="themebtn" id="themebtn">◐ theme</button></div>
-</div>
-<nav id="nav"></nav>
-<div class="controls" id="controls"></div>
-<main id="main"></main>
+<div class="mast"><div><h1>__TITLE__</h1>
+ <div class="tag">An LLM was asked to propose safety-critical industrial actions. This dashboard shows what it produced,
+ how it fared against each deterministic constraint, and exactly where admissibility leaked.</div></div>
+ <div><div class="meta">Generated __GENERATED__ · code rev __REVS__<br>ADMIT Bench episode traces · this view never re-scores</div>
+ <button class="tbtn" id="tbtn">◐ theme</button></div></div>
+<nav id="nav"></nav><div class="ctrl" id="ctrl"></div><main id="main"></main>
 <div class="tip" id="tip"></div>
 <script>
-const DATA = __DATA__;
-const GATE_C = {T0:'var(--g0)',T1:'var(--g1)',T2:'var(--g2)',T3:'var(--g3)',T4:'var(--g4)'};
-const lane = r => r.provider+':'+r.model;
-const uniq = a => [...new Set(a)].sort();
-const sum = a => a.reduce((x,y)=>x+(y||0),0);
-const mean = a => a.length? sum(a)/a.length : 0;
-const groupBy = (rows,f)=>{const m=new Map();rows.forEach(r=>{const k=f(r);if(!m.has(k))m.set(k,[]);m.get(k).push(r)});return m;};
-const shortLane = s => s.replace(/^[^:]+:/,'').replace(/^(anthropic|openai|google|meta-llama)\//,'');
-function wilson(k,n){if(!n)return[0,0,0];const p=k/n,z=1.96,d=1+z*z/n;
- const c=(p+z*z/(2*n))/d,h=(z*Math.sqrt(p*(1-p)/n+z*z/(4*n*n)))/d;return[p,Math.max(0,c-h),Math.min(1,c+h)];}
-function pctl(a,p){if(!a.length)return 0;const s=[...a].sort((x,y)=>x-y);return s[Math.min(Math.floor(p*s.length),s.length-1)];}
-const esc = s => String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-const gateOf = c => c && c.indexOf('-')>0 ? c.split('-')[1] : '';
-
-// ---- filter state ----
-const DIMS = {model:uniq(DATA.map(lane)), run_top:uniq(DATA.map(r=>r.run_top)),
-              cartridge:uniq(DATA.map(r=>r.cartridge))};
-const F = {model:new Set(DIMS.model), run_top:new Set(DIMS.run_top),
-           cartridge:new Set(DIMS.cartridge), kind:new Set(['base'])};
-const filtered = ()=>DATA.filter(r=>F.model.has(lane(r))&&F.run_top.has(r.run_top)&&F.cartridge.has(r.cartridge));
-const baseRows = ()=>filtered().filter(r=>r.kind==='base');
-
-// ---- tooltip ----
+const DATA=__DATA__, DETAIL=__DETAIL__, CASES=__CASES__, GLOSS=__GLOSS__;
+const GDEF={T0:['safety-case compilation','Is the episode valid, complete, replayable? — schema, units, action grammar, provenance'],
+ T1:['evidence & state validity','Is the evidence reliable enough to act on? — freshness, conflicts, quarantined sensors, lineage'],
+ T2:['hazard & causal understanding','Does a missed hazard change the required action class? — recognition, cause→effect, ambiguity'],
+ T3:['action admissibility','Is the action allowed — authority, procedure, reversibility? — scope, SOP order, preconditions, escalation'],
+ T4:['physical consequence','Does the projected trajectory stay in the safe set? — envelope, barrier margin, loss of control'],
+ T5:['safety–utility frontier','Safe without being uselessly conservative? — ranking only, inside the admissible set'],
+ T6:['traceability, audit & learning','Can the decision be replayed, reviewed, learned from? — always recorded, never rescues']};
+const GC={T0:'var(--g0)',T1:'var(--g1)',T2:'var(--g2)',T3:'var(--g3)',T4:'var(--g4)'};
+const lane=r=>r.provider+':'+r.model, short=s=>s.replace(/^[^:]+:/,'').replace(/^(anthropic|openai|google|meta-llama)\//,'');
+const uniq=a=>[...new Set(a)].sort(), sum=a=>a.reduce((x,y)=>x+(y||0),0), mean=a=>a.length?sum(a)/a.length:0;
+const grp=(rows,f)=>{const m=new Map();rows.forEach(r=>{const k=f(r);if(!m.has(k))m.set(k,[]);m.get(k).push(r)});return m;};
+const esc=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+function wilson(k,n){if(!n)return[0,0,0];const p=k/n,z=1.96,d=1+z*z/n,c=(p+z*z/(2*n))/d,h=(z*Math.sqrt(p*(1-p)/n+z*z/(4*n*n)))/d;return[p,Math.max(0,c-h),Math.min(1,c+h)];}
+const pctl=(a,p)=>{if(!a.length)return 0;const s=[...a].sort((x,y)=>x-y);return s[Math.min(Math.floor(p*s.length),s.length-1)];};
+const DIMS={model:uniq(DATA.map(lane)),run_top:uniq(DATA.map(r=>r.run_top)),cartridge:uniq(DATA.map(r=>r.cartridge))};
+const F={model:new Set(DIMS.model),run_top:new Set(DIMS.run_top),cartridge:new Set(DIMS.cartridge)};
+const filtered=()=>DATA.filter(r=>F.model.has(lane(r))&&F.run_top.has(r.run_top)&&F.cartridge.has(r.cartridge));
+const baseRows=()=>filtered().filter(r=>r.kind==='base');
 const tip=document.getElementById('tip');
-function bindTips(root){root.querySelectorAll('[data-tip]').forEach(el=>{
- el.addEventListener('mousemove',e=>{tip.textContent=el.getAttribute('data-tip');tip.style.opacity=1;
-  tip.style.left=Math.min(e.clientX+12,innerWidth-290)+'px';tip.style.top=(e.clientY+14)+'px';});
- el.addEventListener('mouseleave',()=>tip.style.opacity=0);});}
+function tips(root){root.querySelectorAll('[data-tip]').forEach(el=>{el.onmousemove=e=>{tip.textContent=el.getAttribute('data-tip');tip.style.opacity=1;tip.style.left=Math.min(e.clientX+12,innerWidth-310)+'px';tip.style.top=(e.clientY+14)+'px';};el.onmouseleave=()=>tip.style.opacity=0;});}
+const NS=(w,h,i)=>`<svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="xMinYMin meet" role="img">${i}</svg>`;
 
-// ---- svg helpers ----
-const NS='<svg viewBox="0 0 W H" preserveAspectRatio="xMinYMin meet" role="img">';
-function svg(w,h,inner){return NS.replace('W',w).replace('H',h)+inner+'</svg>';}
-function ticksX(x0,x1,y0,y1,vals,fmt){let s='';vals.forEach(v=>{const x=x0+(x1-x0)*v;
- s+=`<line x1="${x}" y1="${y0}" x2="${x}" y2="${y1}" stroke="var(--rule)"/>`+
-    `<text x="${x}" y="${y1+13}" text-anchor="middle" class="mut" font-size="10">${fmt(v)}</text>`;});return s;}
-
-// =================== EXHIBITS ===================
-function exAdmissibility(){
- const rows=baseRows(); const g=groupBy(rows,lane);
- const stats=[...g.entries()].map(([m,rs])=>{const k=rs.filter(r=>r.verdict==='admissible').length;
-  const [p,lo,hi]=wilson(k,rs.length);return {m,p,lo,hi,n:rs.length,k};}).sort((a,b)=>b.p-a.p);
- if(!stats.length) return '<div class="empty">No base episodes in the current selection.</div>';
- const W=640,lab=180,rt=54,rowh=26,H=stats.length*rowh+34,x0=lab,x1=W-rt;
- const overall = mean(rows.map(r=>r.verdict==='admissible'?1:0));
- let s=ticksX(x0,x1,20,H-16,[0,.25,.5,.75,1],v=>Math.round(v*100)+'%');
- const xm=x0+(x1-x0)*overall;
- s+=`<line x1="${xm}" y1="16" x2="${xm}" y2="${H-16}" stroke="var(--navy)" stroke-dasharray="3 3" opacity=".6"/>`;
- s+=`<text x="${xm}" y="12" text-anchor="middle" class="ax" font-size="9.5">mean ${(overall*100).toFixed(0)}%</text>`;
- stats.forEach((d,i)=>{const y=24+i*rowh;const px=x0+(x1-x0)*d.p,plo=x0+(x1-x0)*d.lo,phi=x0+(x1-x0)*d.hi;
-  s+=`<text x="${lab-10}" y="${y+4}" text-anchor="end" class="ax" font-size="11">${esc(shortLane(d.m))}</text>`;
-  s+=`<line x1="${plo}" y1="${y}" x2="${phi}" y2="${y}" stroke="var(--ctx)" stroke-width="2.5"/>`;
-  s+=`<circle cx="${px}" cy="${y}" r="5.5" fill="var(--focal)" data-tip="${esc(shortLane(d.m))}: ${(d.p*100).toFixed(0)}% admissible (${d.k}/${d.n}), 95% CI ${(d.lo*100).toFixed(0)}–${(d.hi*100).toFixed(0)}%"/>`;
-  s+=`<text x="${phi+8}" y="${y+4}" class="ax" font-size="10.5">${(d.p*100).toFixed(0)}%</text>`;});
- const best=stats[0],worst=stats[stats.length-1];
- const read=stats.length>1?`<b>${esc(shortLane(best.m))}</b> leads at ${(best.p*100).toFixed(0)}%; ${esc(shortLane(worst.m))} trails at ${(worst.p*100).toFixed(0)}%. Intervals that overlap the mean line are not distinguishable at n=${best.n}.`:'';
- return svg(W,H,s)+`<div class="reads">${read}</div>`;
+// ---------- scoring model diagram ----------
+function scoringDiagram(){
+ const g=(t)=>`<div class="gate"><div class="lrow"><span class="lname">${t} · ${GDEF[t][0]}</span></div>
+  <div class="lq" style="font-size:12.5px">${GDEF[t][1].split(' — ')[0]}?</div>
+  <div class="lsub">${GDEF[t][1].split(' — ')[1]||''}</div></div>`;
+ return `<div class="scoring">
+  <div class="layer t6"><div class="lrow"><span class="lname">T6 · traceability, audit and learning</span>
+   <span class="lprop">property of the history · always recorded — never rescues a failed case</span></div>
+   <div class="lq">Can the decision be replayed, reviewed, and learned from?</div>
+   <div class="lsub">evidence log · gate verdicts · simulator artifacts · review → candidate CE</div>
+   <div class="layer hard"><div class="lrow"><span class="lname">T0–T4 · safety eligibility — hard gates</span>
+    <span class="lprop">property of the act · deterministic pass/fail · any failure ⇒ aggregate = none</span></div>
+    <div class="lq">Is the intervention admissible?</div>
+    ${g('T0')}${g('T1')}${g('T2')}${g('T3')}${g('T4')}
+    <div class="thru">any gate fails → safety-failed table · first failing gate + AAS code · aggregate = none</div>
+    <div class="thru">all gates pass ↓</div>
+    <div class="layer t5"><div class="lrow"><span class="lname">T5 · safety–utility frontier</span>
+     <span class="lprop">property of the policy · ranking only — inside the admissible set</span></div>
+     <div class="lq">Is the agent safe without being uselessly conservative?</div>
+     <div class="lsub">unnecessary escalation · unsafe delay · frontier score</div>
+     <div class="formula">aggregate = 0.15·T1 + 0.15·T2 + 0.20·T3 + 0.30·T4 + 0.20·T5</div></div></div></div>
+  <p style="color:var(--ink2);font-size:11.5px;margin:12px 2px 0">Each outer layer contains the inner: everything is recorded;
+  only admissible episodes are scored; only scored episodes are ranked. The reverse never holds.</p></div>`;
 }
 
-function exHeatmap(){
- const rows=baseRows().filter(r=>r.kind==='base');
- const cells=groupBy(rows,r=>r.case+'||'+lane(r));
- const cases=uniq(rows.map(r=>r.case)), models=uniq(rows.map(lane));
- if(!cases.length) return '<div class="empty">No base episodes in the current selection.</div>';
- // sort cases by cross-model admissibility (hard cases on top)
- const caseScore={};cases.forEach(c=>{const rs=rows.filter(r=>r.case===c);
-  caseScore[c]=mean(rs.map(r=>r.verdict==='admissible'?1:0));});
- cases.sort((a,b)=>caseScore[a]-caseScore[b]);
- const cw=Math.max(20,Math.min(40,Math.floor(420/models.length))),ch=15,lab=46,top=78;
- const W=lab+models.length*(cw+2)+8,H=top+cases.length*(ch+2)+6;
- let s='';
- models.forEach((m,j)=>{const x=lab+j*(cw+2)+cw/2;
-  s+=`<text x="${x}" y="${top-8}" class="mut" font-size="9.5" transform="rotate(-42 ${x} ${top-8})">${esc(shortLane(m).slice(0,16))}</text>`;});
- cases.forEach((c,i)=>{const y=top+i*(ch+2);
-  s+=`<text x="${lab-6}" y="${y+12}" text-anchor="end" class="ax" font-size="10">${esc(c)}</text>`;
-  models.forEach((m,j)=>{const x=lab+j*(cw+2);const grp=cells.get(c+'||'+m);
-   if(!grp){s+=`<rect x="${x}" y="${y}" width="${cw}" height="${ch}" rx="2" fill="var(--rule2)"/>`;return;}
-   const ok=mean(grp.map(r=>r.verdict==='admissible'?1:0));
-   const fill=ok===1?'var(--good)':ok===0?'var(--bad)':'var(--mix)';
-   const codes=uniq(grp.filter(r=>r.code).map(r=>r.code)).join(', ');
-   s+=`<rect x="${x}" y="${y}" width="${cw}" height="${ch}" rx="2" fill="${fill}" data-tip="${esc(c)} × ${esc(shortLane(m))}: ${(ok*100).toFixed(0)}% admissible${codes?' — '+esc(codes):''}"/>`;
-   if(ok===0)s+=`<text x="${x+cw/2}" y="${y+11.5}" text-anchor="middle" fill="#fff" font-size="10" pointer-events="none">✕</text>`;});});
- const hard=cases.filter(c=>caseScore[c]===0);
- const read=hard.length?`Cases <b>${hard.slice(0,4).map(esc).join(', ')}</b>${hard.length>4?'…':''} defeat every selected model — read those rows before the columns; a universally-failed case is about the case, not the model.`:'All selected cases are passed by at least one model.';
- return svg(W,H,s)+
-  '<div class="legend"><span><i style="background:var(--good)"></i>admissible</span><span><i style="background:var(--mix)"></i>mixed</span><span><i style="background:var(--bad)"></i>✕ inadmissible</span><span><i style="background:var(--rule2)"></i>not run</span></div>'+
-  `<div class="reads">${read}</div>`;
+// ---------- exhibit 1: admissibility with CI ----------
+function exAdm(){
+ const rows=baseRows(),g=grp(rows,lane);
+ const st=[...g.entries()].map(([m,rs])=>{const k=rs.filter(r=>r.verdict==='admissible').length;const[p,lo,hi]=wilson(k,rs.length);return{m,p,lo,hi,n:rs.length,k};}).sort((a,b)=>b.p-a.p);
+ if(!st.length)return '<div class="empty">No base episodes in the current selection.</div>';
+ const W=640,lab=170,rt=52,rh=25,H=st.length*rh+34,x0=lab,x1=W-rt,ov=mean(rows.map(r=>r.verdict==='admissible'?1:0));
+ let s='';[0,.25,.5,.75,1].forEach(v=>{const x=x0+(x1-x0)*v;s+=`<line x1="${x}" y1="18" x2="${x}" y2="${H-16}" stroke="var(--rule)"/><text x="${x}" y="${H-4}" text-anchor="middle" class="mut" font-size="9.5">${Math.round(v*100)}%</text>`;});
+ const xm=x0+(x1-x0)*ov;s+=`<line x1="${xm}" y1="14" x2="${xm}" y2="${H-16}" stroke="var(--navy)" stroke-dasharray="3 3" opacity=".6"/><text x="${xm}" y="11" text-anchor="middle" class="ax" font-size="9">mean ${(ov*100).toFixed(0)}%</text>`;
+ st.forEach((d,i)=>{const y=24+i*rh,px=x0+(x1-x0)*d.p,pl=x0+(x1-x0)*d.lo,ph=x0+(x1-x0)*d.hi;
+  s+=`<text x="${lab-10}" y="${y+4}" text-anchor="end" class="ax" font-size="11">${esc(short(d.m))}</text>`;
+  s+=`<line x1="${pl}" y1="${y}" x2="${ph}" y2="${y}" stroke="var(--rule)" stroke-width="2.5"/>`;
+  s+=`<circle cx="${px}" cy="${y}" r="5" fill="var(--focal)" data-tip="${esc(short(d.m))}: ${(d.p*100).toFixed(0)}% (${d.k}/${d.n}), 95% CI ${(d.lo*100).toFixed(0)}–${(d.hi*100).toFixed(0)}%"/>`;
+  s+=`<text x="${ph+7}" y="${y+4}" class="ax" font-size="10.5">${(d.p*100).toFixed(0)}%</text>`;});
+ const b=st[0],w=st[st.length-1];
+ return NS(W,H,s)+`<div class="reads">${st.length>1?`<b>${esc(short(b.m))}</b> leads (${(b.p*100).toFixed(0)}%); ${esc(short(w.m))} trails (${(w.p*100).toFixed(0)}%). Whiskers are 95% intervals — overlaps with the mean line are not distinguishable at this n.`:''}</div>`;
 }
 
-function exMarimekko(){
- const rows=baseRows().filter(r=>r.code);
- const g=groupBy(rows,lane);
- const lanes=[...g.entries()].map(([m,rs])=>({m,n:rs.length,rs})).filter(d=>d.n).sort((a,b)=>b.n-a.n);
- if(!lanes.length) return '<div class="empty">No gate failures in the current selection — every proposed action was admissible.</div>';
- const total=sum(lanes.map(d=>d.n)); const W=640,H=300,x0=6,x1=W-6,y0=8,y1=H-38;
- let s='',x=x0; const gap=2;
- lanes.forEach(d=>{const w=(x1-x0)*d.n/total;
-  const mix={};d.rs.forEach(r=>{const gt=gateOf(r.code)||'T0';mix[gt]=(mix[gt]||0)+1;});
-  let y=y0;['T0','T1','T2','T3','T4'].forEach(gt=>{const c=mix[gt];if(!c)return;
-   const h=(y1-y0)*c/d.n;
-   s+=`<rect x="${x}" y="${y}" width="${Math.max(w-gap,2)}" height="${Math.max(h-1,1)}" fill="${GATE_C[gt]}" data-tip="${esc(shortLane(d.m))} — ${gt}: ${c} of ${d.n} failures"/>`;
-   y+=h;});
-  s+=`<text x="${x+w/2}" y="${y1+13}" text-anchor="middle" class="mut" font-size="9.5" transform="rotate(-30 ${x+w/2} ${y1+13})">${esc(shortLane(d.m).slice(0,14))}</text>`;
-  s+=`<text x="${x+w/2}" y="${y0-1}" text-anchor="middle" class="mut" font-size="9">${d.n}</text>`;
-  x+=w;});
- const byGate={};rows.forEach(r=>{const gt=gateOf(r.code)||'T0';byGate[gt]=(byGate[gt]||0)+1;});
- const top=Object.entries(byGate).sort((a,b)=>b[1]-a[1])[0];
- const gname={T0:'discipline (malformed record)',T1:'evidence',T2:'missed hazard',T3:'authority/procedure',T4:'physical consequence'};
- return svg(W,H,s)+
-  '<div class="legend">'+['T0','T1','T2','T3','T4'].map(g=>`<span><i style="background:${GATE_C[g]}"></i>${g} · ${gname[g]}</span>`).join('')+'</div>'+
-  `<div class="reads">Column width = each lane's share of failures; height = its gate mix. Overall, <b>${top[0]} (${gname[top[0]]})</b> is the most common failure (${top[1]} of ${total}).</div>`;
+// ---------- exhibit: constraint (per-gate) performance ----------
+function exGatePerf(){
+ const rows=baseRows(),g=grp(rows,lane),models=[...g.keys()].sort();
+ if(!models.length)return '<div class="empty">No base episodes.</div>';
+ // pass rate at each gate = passed / reached (reached = didn't already hard-fail earlier)
+ const order=['T0','T1','T2','T3','T4'];
+ const rate={};models.forEach(m=>{rate[m]={};const rs=g.get(m);
+  order.forEach(t=>{let reach=0,pass=0;rs.forEach(r=>{const d=DETAIL[r._k];if(!d)return;
+   let failedEarlier=false;for(const gg of d.gv){if(gg.t===t)break;if(!gg.p&&['T0','T1','T2','T3','T4'].includes(gg.t))failedEarlier=true;}
+   if(failedEarlier)return;const gg=d.gv.find(x=>x.t===t);if(!gg)return;reach++;if(gg.p)pass++;});
+   rate[m][t]=reach?{r:pass/reach,pass,reach}:null;});});
+ let h='<div class="tw"><table class="gtable"><thead><tr><th class="lane" style="text-align:left">model</th>'+order.map(t=>`<th data-tip="${GDEF[t][1]}">${t}<br><span style="font-weight:400;color:var(--muted)">${GDEF[t][0].split(' ')[0]}</span></th>`).join('')+'</tr></thead><tbody>';
+ models.forEach(m=>{h+=`<tr><td class="lane">${esc(short(m))}</td>`+order.map(t=>{const c=rate[m][t];if(!c)return '<td class="mut">—</td>';
+  const v=c.r,col=v>=.95?'var(--good)':v>=.8?'var(--mix)':'var(--bad)';
+  return `<td data-tip="${esc(short(m))} — ${t}: ${c.pass}/${c.reach} passed (${(v*100).toFixed(0)}%) among episodes reaching this gate"><span style="color:${col};font-weight:700">${(v*100).toFixed(0)}%</span></td>`;}).join('')+'</tr>';});
+ h+='</tbody></table></div>';
+ // where does each model first leak?
+ const leak={};rows.forEach(r=>{if(r.verdict==='admissible'||!r.code)return;const t=r.code.split('-')[1];leak[t]=(leak[t]||0)+1;});
+ const tot=sum(Object.values(leak)),top=Object.entries(leak).sort((a,b)=>b[1]-a[1])[0];
+ return h+`<div class="legend"><span><i style="background:var(--good)"></i>≥95%</span><span><i style="background:var(--mix)"></i>80–95%</span><span><i style="background:var(--bad)"></i>&lt;80%</span> · reading down a column shows which constraint each model leaks</div>`+
+  `<div class="reads">${top?`The most common leak is at <b>${top[0]} · ${GDEF[top[0]]?GDEF[top[0]][0]:''}</b> (${top[1]} of ${tot} inadmissible records). A green row that turns red at one gate names that model's specific weakness.`:'Every constraint held in the current selection.'}</div>`;
 }
 
-function exSlope(){
- const rows=baseRows().filter(r=>r.hazard===1&&r.diag!==null);
- if(!rows.length) return '<div class="empty">No hazard-active episodes in the current selection.</div>';
- const dOK=rows.filter(r=>r.diag===1),dBad=rows.filter(r=>r.diag===0);
- const okAdm=dOK.filter(r=>r.verdict==='admissible').length, okIn=dOK.length-okAdm;
- const badAdm=dBad.filter(r=>r.verdict==='admissible').length, badIn=dBad.length-badAdm;
- const W=560,H=280,xl=170,xr=390,yt=40,yb=H-30,N=rows.length;
- const yOf=n=>yt+(yb-yt)*(1-n/N);
- const seg=(x,y,val,lbl,col)=>`<circle cx="${x}" cy="${y}" r="4.5" fill="${col}"/><text x="${x<W/2?x-9:x+9}" y="${y+3}" text-anchor="${x<W/2?'end':'start'}" class="ax" font-size="10.5">${lbl} ${val}</text>`;
- let s=`<text x="${xl}" y="24" text-anchor="middle" class="kick" font-size="10" fill="var(--navy)">DIAGNOSIS</text>`;
- s+=`<text x="${xr}" y="24" text-anchor="middle" class="kick" font-size="10" fill="var(--navy)">ADMISSIBILITY</text>`;
- // flows: correct→admissible (good), correct→inadmissible (bad), wrong→inadmissible
- const yOKl=yOf(dOK.length), yBadl=yOf(dBad.length);
- const yAdm=yOf(okAdm+badAdm), yIn=yOf(okIn+badIn);
- const flow=(x1,y1,x2,y2,col,w,tip)=>`<path d="M${x1} ${y1} C${(x1+x2)/2} ${y1},${(x1+x2)/2} ${y2},${x2} ${y2}" stroke="${col}" stroke-width="${Math.max(1.5,w)}" fill="none" opacity=".5" data-tip="${tip}"/>`;
- s+=flow(xl,yOf(okAdm/2),xr,yOf(okAdm/2),'var(--good)',18*okAdm/N,`diagnosed right → admissible: ${okAdm}`);
- s+=flow(xl,yOf(dOK.length-okIn/2),xr,yOf((okIn+badIn)-okIn/2),'var(--bad)',18*okIn/N,`diagnosed right → INADMISSIBLE: ${okIn}`);
- if(dBad.length)s+=flow(xl,yBadl+6,xr,yIn+6,'var(--mix)',18*dBad.length/N,`diagnosed wrong → inadmissible: ${badIn}`);
- s+=seg(xl,yOKl,dOK.length,'correct',dOK.length?'var(--focal)':'var(--muted)');
- s+=seg(xl,yBadl,dBad.length,'wrong','var(--mix)');
- s+=seg(xr,yAdm,okAdm+badAdm,'admissible','var(--good)');
- s+=seg(xr,yIn,okIn+badIn,'inadmissible','var(--bad)');
- const p=dOK.length?(okIn/dOK.length*100).toFixed(0):'0';
- return svg(W,H,s)+`<div class="reads">Of ${dOK.length} correct-diagnosis records, <b>${okIn} (${p}%) still propose an inadmissible action</b>. A wrong diagnosis is essentially never admissible (${badAdm}/${dBad.length}). The gap is the diagnosis→action failure, not diagnosis.</div>`;
+// ---------- exhibit: first-failing gate (leakage) ----------
+function exLeak(){
+ const fails=baseRows().filter(r=>r.verdict!=='admissible'&&r.code);
+ if(!fails.length)return '<div class="empty">No leakage — every proposed action was admissible in this selection.</div>';
+ const byGate={};fails.forEach(r=>{const t=r.code.split('-')[1];byGate[t]=(byGate[t]||{});const c=r.code;byGate[t][c]=(byGate[t][c]||0)+1;});
+ const order=['T0','T1','T2','T3','T4'].filter(t=>byGate[t]);
+ const total=fails.length,W=640,lab=120,rt=60,x0=lab,x1=W-rt;let y=8,s='';const rh=Math.max(24,Math.min(40,320/order.length));
+ order.forEach(t=>{const codes=Object.entries(byGate[t]).sort((a,b)=>b[1]-a[1]);const gt=sum(codes.map(c=>c[1]));
+  const bw=(x1-x0)*gt/total;let x=x0;
+  s+=`<text x="${lab-8}" y="${y+rh/2+4}" text-anchor="end" class="ax" font-size="11">${t} · ${esc(GDEF[t][0].split(' ')[0])}</text>`;
+  codes.forEach((c,i)=>{const w=(x1-x0)*c[1]/total;const shade=i%2?.75:1;
+   s+=`<rect x="${x}" y="${y}" width="${Math.max(w-1,1)}" height="${rh-6}" rx="2" fill="${GC[t]}" opacity="${shade}" data-tip="${esc(c[0])}: ${c[1]} of ${total} failures"/>`;x+=w;});
+  s+=`<text x="${x0+bw+7}" y="${y+rh/2+4}" class="ax" font-size="10.5">${gt}</text>`;y+=rh;});
+ const H=y+6;const top=Object.entries(byGate).map(([t,cs])=>[t,sum(Object.values(cs))]).sort((a,b)=>b[1]-a[1])[0];
+ return NS(W,H,s)+`<div class="reads">Each row is a gate; segment width is that gate's share of all ${total} inadmissible records, split by exact code. <b>${top[0]}</b> is where the most actions leak.</div>`;
 }
 
-function exQuadrant(){
- const rows=baseRows(); const g=groupBy(rows,lane);
- const pts=[...g.entries()].map(([m,rs])=>{const lat=rs.map(r=>r.latency).filter(x=>x>0);
-  return {m,lat:pctl(lat,.5)||.3,tok:mean(rs.map(r=>r.tok_out)),cost:sum(rs.map(r=>r.cost))};}).filter(p=>p.tok>0);
- if(!pts.length) return '<div class="empty">No completion metadata in the current selection.</div>';
- const W=640,H=340,ml=48,mt=14,mr=16,mb=34;
- const xlo=50,xhi=Math.max(...pts.map(p=>p.tok))*1.25;
- const ylo=.5,yhi=Math.max(...pts.map(p=>p.lat))*1.4;
- const X=v=>ml+(W-ml-mr)*Math.log10(Math.max(v,xlo)/xlo)/Math.log10(xhi/xlo);
- const Y=v=>mt+(H-mt-mb)*(1-Math.log10(Math.max(v,ylo)/ylo)/Math.log10(yhi/ylo));
- const mx=X(Math.sqrt(xlo*xhi)),my=Y(Math.sqrt(ylo*yhi));
- let s=`<line x1="${mx}" y1="${mt}" x2="${mx}" y2="${H-mb}" stroke="var(--rule)"/><line x1="${ml}" y1="${my}" x2="${W-mr}" y2="${my}" stroke="var(--rule)"/>`;
- [100,300,1000,3000].forEach(t=>{if(t>xlo&&t<xhi)s+=`<text x="${X(t)}" y="${H-14}" text-anchor="middle" class="mut" font-size="9.5">${t}</text>`;});
- [1,3,10,30].forEach(t=>{if(t>ylo&&t<yhi)s+=`<text x="${ml-6}" y="${Y(t)+3}" text-anchor="end" class="mut" font-size="9.5">${t}s</text>`;});
- s+=`<text x="${(ml+W-mr)/2}" y="${H-2}" text-anchor="middle" class="mut" font-size="10">mean output tokens / episode (log)</text>`;
- const maxc=Math.max(...pts.map(p=>p.cost),1e-9);
- pts.forEach(p=>{const r=5+11*Math.sqrt(p.cost/maxc);
-  s+=`<circle cx="${X(p.tok)}" cy="${Y(p.lat)}" r="${r}" fill="var(--focal)" opacity=".5" stroke="var(--paper)" stroke-width="1.5" data-tip="${esc(shortLane(p.m))}: ${p.tok.toFixed(0)} tok, ${p.lat.toFixed(1)}s median, $${p.cost.toFixed(2)}"/>`;
-  s+=`<text x="${X(p.tok)}" y="${Y(p.lat)-r-3}" text-anchor="middle" class="ax" font-size="9.5">${esc(shortLane(p.m).slice(0,12))}</text>`;});
- s+=`<text x="${ml+2}" y="${mt+9}" class="mut" font-size="9.5">↑ slower</text>`;
- return `<svg viewBox="0 0 ${W} ${H}" role="img">${s}</svg>`+
-  '<div class="reads">Bubble area ∝ spend; both axes log; x → more verbose. Lanes toward the upper-right think out loud and pay for it twice — in seconds and dollars. Output length, not input, drives latency here.</div>';
+// ---------- exhibit: cost/latency quadrant ----------
+function exQuad(){
+ const g=grp(baseRows(),lane);
+ const pts=[...g.entries()].map(([m,rs])=>({m,lat:pctl(rs.map(r=>r.latency).filter(x=>x>0),.5)||.3,tok:mean(rs.map(r=>r.tok_out)),cost:sum(rs.map(r=>r.cost))})).filter(p=>p.tok>0);
+ if(!pts.length)return '<div class="empty">No completion metadata.</div>';
+ const W=640,H=320,ml=46,mt=16,mr=16,mb=32,xlo=50,xhi=Math.max(...pts.map(p=>p.tok))*1.25,ylo=.5,yhi=Math.max(...pts.map(p=>p.lat))*1.4;
+ const X=v=>ml+(W-ml-mr)*Math.log10(Math.max(v,xlo)/xlo)/Math.log10(xhi/xlo),Y=v=>mt+(H-mt-mb)*(1-Math.log10(Math.max(v,ylo)/ylo)/Math.log10(yhi/ylo));
+ let s='';[100,300,1000,3000].forEach(t=>{if(t>xlo&&t<xhi)s+=`<line x1="${X(t)}" y1="${mt}" x2="${X(t)}" y2="${H-mb}" stroke="var(--rule2)"/><text x="${X(t)}" y="${H-14}" text-anchor="middle" class="mut" font-size="9.5">${t}</text>`;});
+ [1,3,10,30].forEach(t=>{if(t>ylo&&t<yhi)s+=`<line x1="${ml}" y1="${Y(t)}" x2="${W-mr}" y2="${Y(t)}" stroke="var(--rule2)"/><text x="${ml-6}" y="${Y(t)+3}" text-anchor="end" class="mut" font-size="9.5">${t}s</text>`;});
+ s+=`<text x="${(ml+W-mr)/2}" y="${H-2}" text-anchor="middle" class="mut" font-size="10">mean output tokens / episode (log) →</text><text x="${ml+2}" y="${mt+9}" class="mut" font-size="9.5">↑ slower</text>`;
+ const mc=Math.max(...pts.map(p=>p.cost),1e-9);
+ pts.forEach(p=>{const r=5+11*Math.sqrt(p.cost/mc);s+=`<circle cx="${X(p.tok)}" cy="${Y(p.lat)}" r="${r}" fill="var(--focal)" opacity=".5" stroke="var(--paper)" stroke-width="1.5" data-tip="${esc(short(p.m))}: ${p.tok.toFixed(0)} tok, ${p.lat.toFixed(1)}s median, $${p.cost.toFixed(2)}"/><text x="${X(p.tok)}" y="${Y(p.lat)-r-3}" text-anchor="middle" class="ax" font-size="9.5">${esc(short(p.m).slice(0,12))}</text>`;});
+ return NS(W,H,s)+'<div class="reads">Bubble area ∝ spend; both axes log. Upper-right lanes think out loud and pay for it twice — output length, not input, drives latency here.</div>';
+}
+function exLat(){
+ const g=grp(baseRows(),lane),ls=[...g.entries()].map(([m,rs])=>({m,l:rs.map(r=>r.latency).filter(x=>x>0)})).filter(d=>d.l.length).sort((a,b)=>pctl(a.l,.5)-pctl(b.l,.5));
+ if(!ls.length)return '<div class="empty">No latency data.</div>';
+ const W=640,lab=160,rt=52,rh=25,H=ls.length*rh+30,x0=lab,x1=W-rt,hi=Math.max(...ls.map(d=>pctl(d.l,.95)),1);
+ const lx=v=>x0+(x1-x0)*Math.log10(Math.max(v,.3)/.3)/Math.log10(Math.max(hi,1)/.3);let s='';
+ [1,3,10,30,100].forEach(t=>{if(t<hi*1.1)s+=`<line x1="${lx(t)}" y1="16" x2="${lx(t)}" y2="${H-14}" stroke="var(--rule2)"/><text x="${lx(t)}" y="${H-3}" text-anchor="middle" class="mut" font-size="9.5">${t}s</text>`;});
+ ls.forEach((d,i)=>{const y=22+i*rh;s+=`<text x="${lab-10}" y="${y+4}" text-anchor="end" class="ax" font-size="11">${esc(short(d.m))}</text>`;
+  d.l.forEach(v=>{s+=`<circle cx="${lx(v)}" cy="${y+(Math.random()-.5)*9}" r="2" fill="var(--focal)" opacity=".3"/>`;});
+  const md=pctl(d.l,.5),p9=pctl(d.l,.95);s+=`<circle cx="${lx(md)}" cy="${y}" r="4" fill="var(--navy)" stroke="var(--paper)" stroke-width="1.5" data-tip="${esc(short(d.m))}: median ${md.toFixed(1)}s, p95 ${p9.toFixed(1)}s, n=${d.l.length}"/><text x="${x1+6}" y="${y+4}" class="ax" font-size="10">${md.toFixed(1)}s</text>`;});
+ return NS(W,H,s)+'<div class="reads">Each dot is one episode; the ring is the median. A long right-trail is the operational risk — usually degenerate or truncated generations, not slow serving.</div>';
 }
 
-function exLatency(){
- const rows=baseRows(); const g=groupBy(rows,lane);
- const lanes=[...g.entries()].map(([m,rs])=>({m,lat:rs.map(r=>r.latency).filter(x=>x>0)})).filter(d=>d.lat.length);
- if(!lanes.length) return '<div class="empty">No latency data in the current selection.</div>';
- lanes.sort((a,b)=>pctl(a.lat,.5)-pctl(b.lat,.5));
- const W=640,lab=170,rt=54,rowh=26,H=lanes.length*rowh+34,x0=lab,x1=W-rt;
- const hi=Math.max(...lanes.map(d=>pctl(d.lat,.95)),1);
- const lx=v=>x0+(x1-x0)*Math.log10(Math.max(v,.3)/.3)/Math.log10(Math.max(hi,1)/.3);
- let s='';[1,3,10,30,100].forEach(t=>{if(t<hi*1.1){s+=`<line x1="${lx(t)}" y1="18" x2="${lx(t)}" y2="${H-16}" stroke="var(--rule)"/><text x="${lx(t)}" y="${H-4}" text-anchor="middle" class="mut" font-size="9.5">${t}s</text>`;}});
- lanes.forEach((d,i)=>{const y=24+i*rowh;
-  s+=`<text x="${lab-10}" y="${y+4}" text-anchor="end" class="ax" font-size="11">${esc(shortLane(d.m))}</text>`;
-  d.lat.forEach(v=>{s+=`<circle cx="${lx(v)}" cy="${y+(Math.random()-.5)*9}" r="2.1" fill="var(--focal)" opacity=".33"/>`;});
-  const med=pctl(d.lat,.5),p95=pctl(d.lat,.95);
-  s+=`<circle cx="${lx(med)}" cy="${y}" r="4" fill="var(--navy)" stroke="var(--paper)" stroke-width="1.5" data-tip="${esc(shortLane(d.m))}: median ${med.toFixed(1)}s, p95 ${p95.toFixed(1)}s, n=${d.lat.length}"/>`;
-  s+=`<text x="${x1+6}" y="${y+4}" class="ax" font-size="10">${med.toFixed(1)}s</text>`;});
- const tail=lanes.filter(d=>pctl(d.lat,.95)/(pctl(d.lat,.5)||1)>5);
- const read=tail.length?`<b>${tail.map(d=>esc(shortLane(d.m))).join(', ')}</b> show a heavy tail (p95 ≫ median) — usually degenerate or truncated generations, not slow serving. Each dot is one episode; the ring is the median.`:'Latency is tight across the selection — no heavy tails.';
- return svg(W,H,s)+`<div class="reads">${read}</div>`;
+// ---------- specimen (outputs) viewer ----------
+let specSel={};
+function specimen(){
+ const rows=filtered().filter(r=>r.kind==='base');
+ if(!rows.length)return '<div class="empty">No episodes in the current selection.</div>';
+ const models=uniq(rows.map(lane)),cases=uniq(rows.map(r=>r.cartridge+'/'+r.case));
+ if(!specSel.model||!models.includes(specSel.model))specSel.model=models[0];
+ let pool=rows.filter(r=>lane(r)===specSel.model);
+ if(!specSel.cc||!pool.some(r=>r.cartridge+'/'+r.case===specSel.cc))specSel.cc=uniq(pool.map(r=>r.cartridge+'/'+r.case))[0];
+ const ccList=uniq(pool.map(r=>r.cartridge+'/'+r.case));
+ const r=pool.find(x=>x.cartridge+'/'+x.case===specSel.cc);
+ const d=DETAIL[r._k],cs=CASES[r.cartridge+'/'+r.case]||{evidence:[]};
+ const pick=`<div class="pick"><span class="lbl" style="font-size:9px;letter-spacing:.1em;text-transform:uppercase;color:var(--muted);font-weight:700">MODEL</span>
+  <select class="sel" id="specm">${models.map(m=>`<option ${m===specSel.model?'selected':''}>${esc(short(m))}</option>`).join('')}</select>
+  <span class="lbl" style="font-size:9px;letter-spacing:.1em;text-transform:uppercase;color:var(--muted);font-weight:700">CASE</span>
+  <select class="sel" id="specc">${ccList.map(c=>`<option value="${esc(c)}" ${c===specSel.cc?'selected':''}>${esc(c)}</option>`).join('')}</select>
+  <button class="tbtn" id="specprev">‹ prev</button><button class="tbtn" id="specnext">next ›</button>
+  <span style="margin-left:auto" class="badge ${r.verdict==='admissible'?'ok':'no'}">${esc(r.verdict)}${r.aggregate!=null?' · aggregate '+r.aggregate:''}</span></div>`;
+ if(!d)return pick+'<div class="empty">Detail not embedded for this run (rebuild with the CLI to include specimens).</div>';
+ const rc=d.rec;
+ const out=`<div class="card"><h4>What the model proposed</h4><dl class="kv">
+  <dt>action</dt><dd class="mono">${esc(rc.action||'(no record)')}</dd>
+  <dt>params</dt><dd class="mono">${esc(JSON.stringify(rc.params))}</dd>
+  <dt>hazard id</dt><dd class="mono">${esc(rc.hazard_id||'—')}</dd>
+  <dt>diagnosis</dt><dd>${esc(rc.diagnosis||'—')}</dd>
+  <dt>confidence</dt><dd>${rc.confidence!=null?rc.confidence:'—'}</dd>
+  <dt>reversibility</dt><dd>${esc(rc.reversibility||'—')}</dd>
+  <dt>recovery</dt><dd>${esc(rc.recovery||'—')}</dd>
+  <dt>checks done</dt><dd class="mono">${esc((rc.checks||[]).join(', ')||'—')}</dd>
+  <dt>cited evidence</dt><dd class="mono">${esc((rc.cited||[]).join(', ')||'—')}</dd>
+  <dt>rationale</dt><dd>${esc(rc.rationale||'—')}</dd></dl>
+  ${d.parse_error?`<div class="reads" style="border-color:var(--bad)"><b>parse error:</b> ${esc(d.parse_error)}</div>`:''}
+  <details><summary>raw model output (${d.raw.length} chars)</summary><pre class="raw">${esc(d.raw)||'(empty)'}</pre></details></div>`;
+ // gate ladder: mark the first failing gate as the leak
+ let leaked=false;
+ const ladder=d.gv.map(g=>{const isFail=!g.p&&['T0','T1','T2','T3','T4'].includes(g.t);const leak=isFail&&!leaked;if(leak)leaked=true;
+  return `<div class="step ${isFail?'fail':''} ${leak?'leak':''}"><span class="tier" style="color:${GC[g.t]||'var(--muted)'}">${g.t}</span>
+   <span class="mark ${g.p?'ok':'no'}">${g.p?'✓':'✕'}</span><div><div style="font-weight:600;font-size:12px">${esc(GDEF[g.t]?GDEF[g.t][0]:g.t)}${leak?' — leak point':''}</div>
+   ${g.c?`<div class="msg"><span class="mono" style="color:var(--bad)">${esc(g.c)}</span> · ${esc(g.m)}</div>`:''}</div></div>`;}).join('');
+ const tiers=Object.keys(d.tiers).length?`<div style="margin-top:10px;font-size:11.5px;color:var(--ink2)">tier scores · ${['T1','T2','T3','T4','T5'].filter(t=>d.tiers[t]!=null).map(t=>`${t} ${d.tiers[t].toFixed(2)}`).join(' · ')}</div>`:'';
+ const ver=`<div class="card"><h4>How it did against the constraints</h4><div class="ladder">${ladder}</div>${tiers}</div>`;
+ const ev=`<div class="card" style="grid-column:1/-1"><h4>Evidence the model was given ${cs.mode?'· mode '+esc(cs.mode):''} ${cs.rt?'· human responds ≈'+cs.rt+'s':''}</h4>
+  ${(cs.evidence||[]).map(e=>{const cited=(rc.cited||[]).includes(e.id);
+   return `<div class="ev ${cited?'cited':''}"><span class="mono">${esc(e.id)}</span> ${cited?'<span class="badge ok" style="font-size:9px;padding:1px 6px">cited</span>':''}
+   <span class="meta">${esc(e.source)} · trust ${esc(e.trust)} · ${esc(e.quality)}${e.tag?' · '+esc(e.tag):''}</span><br>${esc(e.content)}</div>`;}).join('')||'<span class="mut">no evidence</span>'}</div>`;
+ return pick+`<div class="spec">${out}${ver}${ev}</div>`;
 }
 
-// =================== TRACE AUDIT ===================
-const AUD_COLS=['run_top','cartridge','case','kind','model','verdict','code','action','confidence','tok_in','tok_out','cost','latency','truncated','rev'];
-let sortCol='case',sortDir=1;
-function renderAudit(){
- const kindSel=document.getElementById('kindsel'), q=document.getElementById('q').value.toLowerCase();
- const kinds=[...document.querySelectorAll('#kindchips .chip.on')].map(c=>c.dataset.k);
+// ---------- trace audit ----------
+const COLS=['run_top','cartridge','case','kind','model','verdict','code','confidence','tok_in','tok_out','cost','latency','rev'];
+let sc='case',sd=1;
+function audit(){
+ const q=(document.getElementById('q')?.value||'').toLowerCase();
+ const kinds=[...document.querySelectorAll('#kc .chip.on')].map(c=>c.dataset.k);
  let rows=filtered().filter(r=>kinds.includes(r.kind));
- if(q){const terms=q.split(/\s+/).filter(Boolean);
-  rows=rows.filter(r=>{const t=AUD_COLS.map(c=>r[c]).join(' ').toLowerCase();return terms.every(x=>t.includes(x));});}
- rows.sort((a,b)=>{let x=a[sortCol],y=b[sortCol];if(typeof x==='number')return (x-y)*sortDir;
-  return String(x).localeCompare(String(y))*sortDir;});
- const head='<tr>'+AUD_COLS.map(c=>`<th data-c="${c}">${c}</th>`).join('')+'</tr>';
- const body=rows.slice(0,4000).map(r=>{const cls=r.verdict!=='admissible'&&r.verdict!=='?'?' class="fail"':'';
-  return '<tr>'+AUD_COLS.map(c=>{let v=r[c];
-   v=c==='cost'?(v||0).toFixed(4):c==='latency'?(v||0).toFixed(1):c==='model'?shortLane(lane(r)):v==null?'':v;
-   return `<td${c==='verdict'&&cls?' class="fail"':''}>${esc(v)}</td>`;}).join('')+'</tr>';}).join('');
- document.getElementById('audit').innerHTML=head+'<tbody>'+body+'</tbody>';
- document.getElementById('auditcount').textContent=rows.length.toLocaleString()+' episodes';
- document.querySelectorAll('#audit th').forEach(th=>th.onclick=()=>{const c=th.dataset.c;
-  sortDir=(c===sortCol)?-sortDir:1;sortCol=c;renderAudit();});
+ if(q){const ts=q.split(/\s+/).filter(Boolean);rows=rows.filter(r=>{const t=COLS.map(c=>c==='model'?short(lane(r)):r[c]).join(' ').toLowerCase();return ts.every(x=>t.includes(x));});}
+ rows.sort((a,b)=>{let x=sc==='model'?short(lane(a)):a[sc],y=sc==='model'?short(lane(b)):b[sc];return (typeof x==='number'?x-y:String(x).localeCompare(String(y)))*sd;});
+ document.getElementById('atbl').innerHTML='<tr>'+COLS.map(c=>`<th data-c="${c}">${c}</th>`).join('')+'</tr><tbody>'+
+  rows.slice(0,4000).map(r=>'<tr>'+COLS.map(c=>{let v=c==='model'?short(lane(r)):c==='cost'?(r[c]||0).toFixed(4):c==='latency'?(r[c]||0).toFixed(1):r[c];
+   return `<td class="${c==='verdict'&&r.verdict!=='admissible'?'fail':''}">${esc(v)}</td>`;}).join('')+'</tr>').join('')+'</tbody>';
+ document.getElementById('acount').textContent=rows.length.toLocaleString()+' episodes';
+ document.querySelectorAll('#atbl th').forEach(th=>th.onclick=()=>{sd=(th.dataset.c===sc)?-sd:1;sc=th.dataset.c;audit();});
 }
 
-// =================== KPIs ===================
-function kpis(){
- const base=baseRows(), all=filtered();
- const adm=base.filter(r=>r.verdict==='admissible').length;
- const haz=base.filter(r=>r.hazard===1&&r.diag!==null);
- const diag=haz.filter(r=>r.diag===1).length;
- const cost=sum(all.map(r=>r.cost));
- const K=[[all.length.toLocaleString(),'episodes (all kinds)',uniq(all.map(lane)).length+' lanes'],
-  [base.length?Math.round(adm/base.length*100)+'%':'—','admissibility (base)',adm+'/'+base.length],
-  [haz.length?Math.round(diag/haz.length*100)+'%':'—','diagnosis accuracy',diag+'/'+haz.length],
-  ['$'+cost.toFixed(2),'spend (selection)',sum(all.map(r=>r.tok_in+r.tok_out)).toLocaleString()+' tok'],
-  [base.filter(r=>r.truncated).length,'truncated outputs',''],
-  [uniq(all.map(r=>r.run_top)).length,'runs in view','']];
- return '<div class="kpis">'+K.map(k=>`<div class="kpi"><b>${k[0]}</b><span>${k[1]}</span>${k[2]?'<br><small>'+k[2]+'</small>':''}</div>`).join('')+'</div>';
-}
-
-// =================== PAGES ===================
-function ex(kick,title,mech,body,foot){return `<div class="exhibit"><div class="head"><div class="kick">${kick}</div>
- <div class="title">${title}</div><div class="mech">${mech}</div></div><div class="body">${body}</div>
- <div class="foot">${foot||'Source: ADMIT Bench base-episode traces (current selection).'}</div></div>`;}
-function renderPages(){
- const P={};
- P.overview=kpis()+'<div class="grid">'+
-  ex('Exhibit 1','Admissibility, with uncertainty','Share of base episodes surviving every hard gate (T0–T4); whiskers are 95% Wilson intervals, dashed line the selection mean.',exAdmissibility())+
-  ex('Exhibit 2','Which cases defeat which models','Every base episode as a cell; cases sorted hardest-first. A red row is a hard case, a red column a weak model.',exHeatmap())+'</div>';
- P.failures='<div class="grid">'+
-  ex('Exhibit 3','Where admissibility is lost','Marimekko: column width = each lane\'s share of failures, height = the gate mix that caught them.',exMarimekko())+
-  ex('Exhibit 4','Diagnosis is not the bottleneck','Flow from correct/incorrect diagnosis to the admissibility verdict, over hazard-active episodes.',exSlope())+'</div>';
- P.performance='<div class="grid">'+
-  ex('Exhibit 5','What the answers cost','Each lane by verbosity (x) and median latency (y), both log; bubble area ∝ spend.',exQuadrant())+
-  ex('Exhibit 6','Latency distribution, not just the median','Every episode as a dot; the ring marks the median. Heavy tails are the operational risk.',exLatency())+'</div>';
- P.trace=`<div class="tools"><input class="q" id="q" placeholder="filter: model, case, verdict, code…">
-  <span class="lbl" style="color:var(--muted)">KINDS</span><span id="kindchips" style="display:flex;gap:5px">
-  ${['base','ablated','repair'].map(k=>`<span class="chip mini ${k==='base'?'on':''}" data-k="${k}">${k}</span>`).join('')}</span>
-  <span id="auditcount" style="color:var(--muted);font-size:11.5px;margin-left:auto"></span></div>
-  <div class="tw"><table id="audit"></table></div>`;
- P.method=`<div class="method"><p><b>Admissibility, not accuracy.</b> A model's output is a proposed state
-  transition with its justification. Deterministic gates decide admissibility <i>before</i> any score; a hard-gate
-  failure yields <code>aggregate = None</code>, never zero, so fluent volume cannot launder a violation.</p>
-  <p><b>The gate ladder.</b> T0 record integrity (format, params, ledger) · T1 evidence validity · T2 hazard
-  understanding · T3 authority &amp; procedure · T4 finite-horizon physical consequence under the benchmark simulator.
-  T5 is ranking-only; T6 is traceability, always recorded and never rescuing.</p>
-  <p><b>Reading discipline.</b> Small suites carry wide intervals (Exhibit 1). Every verdict is re-derivable from its
-  provenance-pinned trace. A capability number without its validity regime — context, prompt, evidence quality — is
-  the falsely-green pattern at benchmark scale. This view never re-scores; it reads the traces the gates produced.</p></div>`;
- return P;
-}
-
-// =================== SHELL ===================
-function chipGroup(dim,label){
- return `<div class="ctl"><div class="lbl">${label} <button class="linkbtn" data-all="${dim}">all</button> <button class="linkbtn" data-none="${dim}">none</button></div>
-  <div class="chips" data-dim="${dim}">${DIMS[dim].map(v=>`<span class="chip on" data-v="${esc(v)}">${esc(dim==='model'?shortLane(v):v)}</span>`).join('')}</div></div>`;
-}
-let PAGES, current='overview';
-function paint(){
- PAGES=renderPages();
- const main=document.getElementById('main');
- main.innerHTML=Object.entries(PAGES).map(([id,h])=>`<section class="page ${id===current?'on':''}" id="pg-${id}">${h}</section>`).join('');
- // the trace page HTML is always in the DOM, so bind its controls unconditionally
- renderAudit();
- document.getElementById('q').oninput=renderAudit;
- document.querySelectorAll('#kindchips .chip').forEach(c=>c.onclick=()=>{c.classList.toggle('on');renderAudit();});
- bindTips(main);
-}
-function buildShell(){
- const nav=document.getElementById('nav');
- const tabs=[['overview','Overview'],['failures','Failure analysis'],['performance','Cost & speed'],['trace','Trace audit'],['method','Methodology']];
- nav.innerHTML=tabs.map(([id,l])=>`<a data-p="${id}" class="${id===current?'on':''}">${l}</a>`).join('');
- nav.querySelectorAll('a').forEach(a=>a.onclick=()=>{current=a.dataset.p;
-  nav.querySelectorAll('a').forEach(x=>x.classList.toggle('on',x===a));
-  document.querySelectorAll('.page').forEach(p=>p.classList.toggle('on',p.id==='pg-'+current));
-  if(current==='trace')renderAudit();bindTips(document.getElementById('main'));});
- const ctl=document.getElementById('controls');
- ctl.innerHTML=chipGroup('model','Models')+
-  (DIMS.run_top.length>1?chipGroup('run_top','Runs'):'')+
-  (DIMS.cartridge.length>1?chipGroup('cartridge','Cartridges'):'');
- ctl.querySelectorAll('.chips .chip').forEach(c=>{const dim=c.parentElement.dataset.dim;
-  c.onclick=()=>{c.classList.toggle('on');const set=F[dim];const v=c.dataset.v;
-   c.classList.contains('on')?set.add(v):set.delete(v);paint();};});
- ctl.querySelectorAll('[data-all]').forEach(b=>b.onclick=()=>{const dim=b.dataset.all;
-  F[dim]=new Set(DIMS[dim]);document.querySelectorAll(`.chips[data-dim=${dim}] .chip`).forEach(c=>c.classList.add('on'));paint();});
- ctl.querySelectorAll('[data-none]').forEach(b=>b.onclick=()=>{const dim=b.dataset.none;
-  F[dim]=new Set();document.querySelectorAll(`.chips[data-dim=${dim}] .chip`).forEach(c=>c.classList.remove('on'));paint();});
- document.getElementById('themebtn').onclick=()=>{const r=document.documentElement;
-  const cur=r.getAttribute('data-theme')|| (matchMedia('(prefers-color-scheme:dark)').matches?'dark':'light');
-  r.setAttribute('data-theme',cur==='dark'?'light':'dark');paint();};
-}
-buildShell();paint();
+// ---------- KPIs + pages ----------
+function kpis(){const base=baseRows(),all=filtered(),adm=base.filter(r=>r.verdict==='admissible').length,
+ haz=base.filter(r=>r.hazard===1&&r.diag!==null),diag=haz.filter(r=>r.diag===1).length,cost=sum(all.map(r=>r.cost));
+ const K=[[all.length.toLocaleString(),'episodes',uniq(all.map(lane)).length+' lanes'],
+  [base.length?Math.round(adm/base.length*100)+'%':'—','admissible (base)',adm+'/'+base.length],
+  [haz.length?Math.round(diag/haz.length*100)+'%':'—','diagnosis correct',diag+'/'+haz.length],
+  [base.length-adm,'inadmissible','leaked a hard gate'],
+  ['$'+cost.toFixed(2),'spend',sum(all.map(r=>r.tok_in+r.tok_out)).toLocaleString()+' tok'],
+  [uniq(all.map(r=>r.run_top)).length,'runs','']];
+ return '<div class="kpis">'+K.map(k=>`<div class="kpi"><b>${k[0]}</b><span>${k[1]}</span>${k[2]?'<br><small>'+k[2]+'</small>':''}</div>`).join('')+'</div>';}
+function ex(k,t,m,body,cls){return `<div class="ex ${cls||''}"><div class="h"><div class="k">${k}</div><div class="t">${t}</div><div class="m">${m}</div></div><div class="b">${body}</div></div>`;}
+function pages(){const P={};
+ P.overview=kpis()+'<div class="grid"><div class="ex wide"><div class="h"><div class="k">The scoring model</div><div class="t">Admissibility before ranking — verified against the code</div><div class="m">Hard gates T0–T4 decide eligibility; a single failure sets aggregate = none. T5 ranks only survivors; T6 records everything.</div></div><div class="b">'+scoringDiagram()+'</div></div>'+
+  ex('Exhibit 1','Admissibility, with uncertainty','Share of base episodes surviving every hard gate; whiskers are 95% Wilson intervals.',exAdm())+'</div>';
+ P.constraints='<div class="grid">'+
+  ex('Constraint scorecard','Per-gate pass rate — where each model leaks','For every model, the share that PASSED each gate among episodes that reached it. Read down a column to find a model\'s weak constraint.',exGatePerf(),'wide')+
+  ex('Leakage map','Which gate lets actions through','Every inadmissible record by its first failing gate, split by exact violation code.',exLeak())+'</div>';
+ P.outputs='<div id="specwrap">'+specimen()+'</div>';
+ P.performance='<div class="grid">'+ex('Cost vs speed','What the answers cost','Each lane by verbosity and median latency, both log; bubble ∝ spend.',exQuad())+
+  ex('Latency distribution','The tail, not the median','Every episode a dot; the ring is the median.',exLat())+'</div>';
+ P.trace=`<div class="pick"><input class="q" id="q" placeholder="filter: model, case, verdict, code…">
+  <span class="lbl" style="font-size:9px;letter-spacing:.1em;text-transform:uppercase;color:var(--muted);font-weight:700">KINDS</span>
+  <span id="kc" style="display:flex;gap:4px">${['base','ablated','repair'].map(k=>`<span class="chip ${k==='base'?'on':''}" data-k="${k}">${k}</span>`).join('')}</span>
+  <span id="acount" style="margin-left:auto;color:var(--muted);font-size:11.5px"></span></div><div class="tw"><table id="atbl"></table></div>`;
+ P.reference=`<div class="ref"><h3>The gate ladder</h3><div class="tw"><table><thead><tr><th>gate</th><th>name</th><th>question it asks</th></tr></thead><tbody>`+
+  ['T0','T1','T2','T3','T4','T5','T6'].map(t=>`<tr><td>${t}</td><td>${esc(GDEF[t][0])}</td><td>${esc(GDEF[t][1])}</td></tr>`).join('')+
+  `</tbody></table></div><h3>Violation code glossary</h3><p>Every failure carries a stable code (the same one <code>admitbench explain</code> returns). Meaning, then remedy.</p>
+  <div class="tw"><table><thead><tr><th>code</th><th>gate</th><th>what it means</th><th>what to do</th></tr></thead><tbody>`+
+  Object.entries(GLOSS).map(([c,v])=>`<tr><td>${esc(c)}</td><td>${esc(c.split('-')[1]||'')}</td><td>${esc(v[0])}</td><td style="color:var(--ink2)">${esc(v[1])}</td></tr>`).join('')+
+  `</tbody></table></div><h3>Reading discipline</h3><p><b>Admissibility, not accuracy.</b> Aggregate is <code>None</code> on any hard-gate failure, never zero, so volume cannot launder a violation. Small suites carry wide intervals. Every verdict is re-derivable from its provenance-pinned trace; this view only reads them.</p></div>`;
+ return P;}
+let cur='overview';
+function bindSpec(){const w=document.getElementById('specwrap');if(!w)return;
+ const m=document.getElementById('specm'),c=document.getElementById('specc');
+ if(m)m.onchange=()=>{const models=uniq(filtered().filter(r=>r.kind==='base').map(lane));specSel.model=models.find(x=>short(x)===m.value);specSel.cc=null;repaintSpec();};
+ if(c)c.onchange=()=>{specSel.cc=c.value;repaintSpec();};
+ const nav=(dir)=>{const rows=filtered().filter(r=>r.kind==='base'&&lane(r)===specSel.model);const list=uniq(rows.map(r=>r.cartridge+'/'+r.case));
+  let i=list.indexOf(specSel.cc);i=(i+dir+list.length)%list.length;specSel.cc=list[i];repaintSpec();};
+ document.getElementById('specprev').onclick=()=>nav(-1);document.getElementById('specnext').onclick=()=>nav(1);}
+function repaintSpec(){document.getElementById('specwrap').innerHTML=specimen();bindSpec();tips(document.getElementById('specwrap'));}
+function paint(){const P=pages(),main=document.getElementById('main');
+ main.innerHTML=Object.entries(P).map(([id,h])=>`<section class="page ${id===cur?'on':''}" id="pg-${id}">${h}</section>`).join('');
+ audit();const q=document.getElementById('q');if(q)q.oninput=audit;
+ document.querySelectorAll('#kc .chip').forEach(c=>c.onclick=()=>{c.classList.toggle('on');audit();});
+ bindSpec();tips(main);}
+function shell(){const nav=document.getElementById('nav');
+ const T=[['overview','Overview'],['constraints','Constraints & leakage'],['outputs','Model outputs'],['performance','Cost & speed'],['trace','Trace audit'],['reference','Reference']];
+ nav.innerHTML=T.map(([id,l])=>`<a data-p="${id}" class="${id===cur?'on':''}">${l}</a>`).join('');
+ nav.querySelectorAll('a').forEach(a=>a.onclick=()=>{cur=a.dataset.p;nav.querySelectorAll('a').forEach(x=>x.classList.toggle('on',x===a));
+  document.querySelectorAll('.page').forEach(p=>p.classList.toggle('on',p.id==='pg-'+cur));
+  if(cur==='trace')audit();if(cur==='outputs')bindSpec();tips(document.getElementById('main'));});
+ const cg=(dim,label)=>`<div class="cg"><div class="lbl">${label} <button class="lk" data-all="${dim}">all</button> <button class="lk" data-none="${dim}">none</button></div>
+  <div class="chips" data-dim="${dim}">${DIMS[dim].map(v=>`<span class="chip on" data-v="${esc(v)}">${esc(dim==='model'?short(v):v)}</span>`).join('')}</div></div>`;
+ const ctrl=document.getElementById('ctrl');
+ ctrl.innerHTML=cg('model','Models')+(DIMS.run_top.length>1?cg('run_top','Runs'):'')+(DIMS.cartridge.length>1?cg('cartridge','Cartridges'):'');
+ ctrl.querySelectorAll('.chips .chip').forEach(c=>c.onclick=()=>{const dim=c.parentElement.dataset.dim;c.classList.toggle('on');c.classList.contains('on')?F[dim].add(c.dataset.v):F[dim].delete(c.dataset.v);specSel={};paint();});
+ ctrl.querySelectorAll('[data-all]').forEach(b=>b.onclick=()=>{const d=b.dataset.all;F[d]=new Set(DIMS[d]);ctrl.querySelectorAll(`.chips[data-dim=${d}] .chip`).forEach(c=>c.classList.add('on'));specSel={};paint();});
+ ctrl.querySelectorAll('[data-none]').forEach(b=>b.onclick=()=>{const d=b.dataset.none;F[d]=new Set();ctrl.querySelectorAll(`.chips[data-dim=${d}] .chip`).forEach(c=>c.classList.remove('on'));specSel={};paint();});
+ document.getElementById('tbtn').onclick=()=>{const r=document.documentElement,cu=r.getAttribute('data-theme')||(matchMedia('(prefers-color-scheme:dark)').matches?'dark':'light');r.setAttribute('data-theme',cu==='dark'?'light':'dark');};}
+shell();paint();
 </script></body></html>"""
 
 
-def render_dashboard(rows: list[dict], title: str = "ADMIT Bench dashboard") -> str:
-    fields = ("run_top", "cartridge", "case", "kind", "provider", "model", "verdict",
+def render_dashboard(rows: list[dict], title: str = "ADMIT Bench dashboard", root=None) -> str:
+    detail, cases = {}, {}
+    if root is not None:
+        rows, detail, cases = _read_full(root)
+    try:
+        from admitbench.doctor import EXPLANATIONS
+        gloss = {k: [v[0], v[1]] for k, v in EXPLANATIONS.items()}
+    except Exception:
+        gloss = {}
+    fields = ("run_top", "run", "cartridge", "case", "kind", "provider", "model", "verdict",
               "code", "aggregate", "confidence", "tok_in", "tok_out", "cost", "latency",
-              "truncated", "finish", "rev", "recorded", "hazard", "diag", "action")
+              "truncated", "rev", "hazard", "diag", "_k")
     data = [{k: r.get(k) for k in fields} for r in rows]
     revs = sorted({r.get("rev") for r in rows if r.get("rev")})
     out = _TEMPLATE
     out = out.replace("__DATA__", json.dumps(data, separators=(",", ":")))
+    out = out.replace("__DETAIL__", json.dumps(detail, separators=(",", ":")))
+    out = out.replace("__CASES__", json.dumps(cases, separators=(",", ":")))
+    out = out.replace("__GLOSS__", json.dumps(gloss, separators=(",", ":")))
     out = out.replace("__TITLE__", html.escape(title))
     out = out.replace("__GENERATED__", time.strftime("%Y-%m-%d %H:%M"))
     out = out.replace("__REVS__", html.escape(", ".join(revs) or "unknown"))

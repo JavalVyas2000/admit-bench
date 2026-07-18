@@ -501,13 +501,13 @@ def _card(title: str, how: str, svg: str, reads: str = "", extra: str = "") -> s
     return f'<div class="card"><h3>{html.escape(title)}</h3><p class="how">{html.escape(how)}</p>{svg}{extra}{reads_html}</div>'
 
 
-def render_dashboard(rows: list[dict], title: str = "ADMIT Bench dashboard") -> str:
-    """The interactive McKinsey-style dashboard (client-side rendering).
-    Implementation lives in admitbench.dashboard_ui; this delegates so
-    existing imports and the CLI keep working."""
+def render_dashboard(rows: list[dict], title: str = "ADMIT Bench dashboard", root=None) -> str:
+    """The interactive dashboard (client-side rendering). Implementation lives
+    in admitbench.dashboard_ui; this delegates so existing imports and the CLI
+    keep working. `root`, when given, embeds per-episode specimen detail."""
     from admitbench.dashboard_ui import render_dashboard as _render
 
-    return _render(rows, title)
+    return _render(rows, title, root=root)
 
 
 def write_dashboard(root: str | Path, out: str | Path | None = None) -> Path:
@@ -516,7 +516,9 @@ def write_dashboard(root: str | Path, out: str | Path | None = None) -> Path:
     if not rows:
         raise FileNotFoundError(f"no episode traces found under {root}")
     path = Path(out) if out else root / "dashboard.html"
-    path.write_text(render_dashboard(rows, title=f"ADMIT Bench — {root.name}"), encoding="utf-8")
+    # pass root so the dashboard can embed per-episode specimen detail
+    path.write_text(render_dashboard(rows, title=f"ADMIT Bench — {root.name}", root=root),
+                    encoding="utf-8")
     return path
 
 
