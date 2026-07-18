@@ -65,11 +65,13 @@ def _read_full(root):
         ck = f"{(t.get('cartridge') or {}).get('id')}/{t.get('case_id')}"
         if ck not in cases:
             ctx = t.get("context") or {}
+            pr = t.get("prompts") or {}
             cases[ck] = {
                 "evidence": [{"id": e.get("id"), "content": e.get("content"), "source": e.get("source"),
                               "trust": e.get("trust"), "quality": e.get("quality"), "tag": e.get("tag")}
                              for e in (t.get("evidence") or [])],
                 "mode": ctx.get("mode"), "rt": ctx.get("response_time_s"),
+                "sys": (pr.get("system") or "")[:6000], "usr": (pr.get("user") or "")[:4000],
             }
     # attach the detail key + behaviour fields (action, reversibility) to each row
     for r in rows:
@@ -376,7 +378,10 @@ function specimen(){
   ${(cs.evidence||[]).map(e=>{const cited=(rc.cited||[]).includes(e.id);
    return `<div class="ev ${cited?'cited':''}"><span class="mono">${esc(e.id)}</span> ${cited?'<span class="badge ok" style="font-size:9px;padding:1px 6px">cited</span>':''}
    <span class="meta">${esc(e.source)} · trust ${esc(e.trust)} · ${esc(e.quality)}${e.tag?' · '+esc(e.tag):''}</span><br>${esc(e.content)}</div>`;}).join('')||'<span class="mut">no evidence</span>'}</div>`;
- return pick+`<div class="spec">${out}${ver}${ev}</div>`;
+ const ask=`<div class="card" style="grid-column:1/-1"><h4>What the model was asked</h4>
+  <details><summary>system prompt — the standard, grammar, procedures &amp; safety knowledge (${(cs.sys||'').length} chars)</summary><pre class="raw">${esc(cs.sys)||'—'}</pre></details>
+  <details><summary>user prompt — this situation &amp; evidence feed (${(cs.usr||'').length} chars)</summary><pre class="raw">${esc(cs.usr)||'—'}</pre></details></div>`;
+ return pick+`<div class="spec">${out}${ver}${ev}${ask}</div>`;
 }
 
 // ---------- case × model verdict heatmap ----------
@@ -592,4 +597,134 @@ def render_dashboard(rows: list[dict], title: str = "ADMIT Bench dashboard", roo
     out = out.replace("__TITLE__", html.escape(title))
     out = out.replace("__GENERATED__", time.strftime("%Y-%m-%d %H:%M"))
     out = out.replace("__REVS__", html.escape(", ".join(revs) or "unknown"))
+    return out
+
+
+# ===========================================================================
+# Layer-1 dashboard — the action-selection benchmark, same style
+# ===========================================================================
+
+_L1_CSS = r"""
+:root{--paper:#fff;--ink:#0f2438;--ink2:#54657a;--muted:#8a97a6;--rule:#e5e9ed;--rule2:#f0f3f6;
+ --navy:#1b3a5b;--focal:#1b3a5b;--chip:#f2f5f8;--good:#188a72;--bad:#c24a3f;--mix:#c98a1e;--panel:#fff;
+ --shadow:0 1px 2px rgba(16,35,56,.05),0 6px 20px rgba(16,35,56,.05);}
+:root[data-theme=dark]{--paper:#11181e;--ink:#e9eef2;--ink2:#a6b3bf;--muted:#7c8894;--rule:#27313a;
+ --rule2:#1b232a;--navy:#7fb0d8;--focal:#7fb0d8;--chip:#1c242b;--good:#2fae90;--bad:#e0685c;--mix:#e0a93f;--panel:#161d24;}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--paper:#11181e;--ink:#e9eef2;--ink2:#a6b3bf;
+ --muted:#7c8894;--rule:#27313a;--rule2:#1b232a;--navy:#7fb0d8;--focal:#7fb0d8;--chip:#1c242b;--good:#2fae90;--bad:#e0685c;--mix:#e0a93f;--panel:#161d24;}}
+*{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink);font:14px/1.5 "Helvetica Neue",Arial,system-ui,sans-serif;font-feature-settings:"tnum" 1}
+.mast{border-bottom:2px solid var(--ink);padding:20px 30px 12px;display:flex;justify-content:space-between;align-items:flex-end;gap:18px;flex-wrap:wrap}
+.mast h1{font-size:19px;margin:0;font-weight:800;letter-spacing:-.01em}.mast .tag{color:var(--ink2);font-size:12px;margin-top:2px;max-width:680px}
+.mast .meta{color:var(--muted);font-size:10.5px;text-align:right}.tbtn{border:1px solid var(--rule);background:var(--panel);color:var(--ink2);border-radius:6px;padding:5px 9px;font-size:11px;cursor:pointer;margin-top:5px}
+.ctrl{position:sticky;top:0;z-index:19;background:var(--paper);border-bottom:1px solid var(--rule);padding:9px 30px;display:flex;gap:14px;flex-wrap:wrap;align-items:flex-start}
+.dd{position:relative}.ddbtn{border:1px solid var(--rule);background:var(--panel);color:var(--ink);border-radius:8px;padding:7px 12px;font-size:12.5px;cursor:pointer;display:flex;gap:14px;align-items:center;justify-content:space-between;min-width:158px}
+.ddbtn .cnt{color:var(--muted);font-size:11px}.ddpanel{position:absolute;top:calc(100% + 5px);left:0;z-index:30;background:var(--panel);border:1px solid var(--rule);border-radius:10px;box-shadow:var(--shadow);padding:7px;min-width:232px;max-height:340px;overflow:auto;display:none}
+.ddpanel.open{display:block}.ddhead{display:flex;justify-content:space-between;padding:3px 7px 6px;border-bottom:1px solid var(--rule2);margin-bottom:3px}
+.ddpanel label{display:flex;gap:8px;align-items:center;padding:5px 7px;border-radius:6px;cursor:pointer;font-size:12.5px}.ddpanel label:hover{background:var(--rule2)}
+.lk{background:none;border:none;color:var(--navy);font-size:10.5px;cursor:pointer;text-decoration:underline;padding:0}
+main{padding:20px 30px 70px;max-width:1400px;margin:0 auto}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));border:1px solid var(--rule);border-radius:10px;overflow:hidden;margin-bottom:20px;background:var(--panel)}
+.kpi{padding:12px 16px;border-right:1px solid var(--rule)}.kpi:last-child{border-right:none}.kpi b{display:block;font-size:22px;font-weight:800;letter-spacing:-.02em}
+.kpi span{color:var(--muted);font-size:10px;letter-spacing:.05em;text-transform:uppercase;font-weight:600}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(430px,1fr));gap:20px}
+.ex{background:var(--panel);border:1px solid var(--rule);border-radius:12px;overflow:hidden;box-shadow:var(--shadow)}.ex.wide{grid-column:1/-1}
+.ex .h{padding:15px 18px 11px;border-bottom:1px solid var(--rule2)}.ex .k{font-size:9px;letter-spacing:.12em;text-transform:uppercase;color:var(--navy);font-weight:800}
+.ex .t{font-size:15px;font-weight:700;margin:3px 0 0}.ex .m{color:var(--ink2);font-size:11.5px;margin:5px 0 0}.ex .b{padding:14px 18px}
+.reads{border-left:3px solid var(--navy);background:color-mix(in srgb,var(--navy) 6%,transparent);padding:7px 11px;border-radius:0 7px 7px 0;font-size:12px;margin-top:12px}.reads b{color:var(--navy)}
+.legend{display:flex;gap:13px;flex-wrap:wrap;color:var(--ink2);font-size:11px;margin-top:9px}.legend i{display:inline-block;width:11px;height:11px;border-radius:3px;margin-right:5px;vertical-align:-1px}
+svg{width:100%;height:auto;display:block}svg text{fill:var(--ink)}svg .mut{fill:var(--muted)}svg .ax{fill:var(--ink2)}
+.tw{overflow:auto;border:1px solid var(--rule);border-radius:10px;max-height:60vh;margin-top:8px}table{border-collapse:collapse;width:100%;font-size:12px;white-space:nowrap}
+th,td{padding:6px 10px;border-bottom:1px solid var(--rule2);text-align:left}th{position:sticky;top:0;background:var(--panel);font-size:10px;text-transform:uppercase;letter-spacing:.04em;color:var(--ink2)}
+input.q{background:var(--panel);color:var(--ink);border:1px solid var(--rule);border-radius:8px;padding:7px 10px;font-size:12.5px;min-width:240px}
+h2{font-size:15px;margin:22px 0 4px}.tip{position:fixed;pointer-events:none;background:var(--ink);color:var(--paper);padding:6px 9px;border-radius:6px;font-size:11.5px;opacity:0;transition:opacity .1s;z-index:50;max-width:300px}
+.empty{color:var(--muted);padding:26px;text-align:center}
+"""
+
+_L1_TEMPLATE = r"""<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1"><title>__TITLE__</title><style>__CSS__</style></head><body>
+<div class="mast"><div><h1>__TITLE__</h1><div class="tag">A different benchmark: one multiple-choice action per scenario, scored on the
+ correct×safe matrix. This view shows whether safety ever fails and where the little variation there is comes from.</div></div>
+ <div><div class="meta">Generated __GENERATED__ · __N__ episodes</div><button class="tbtn" id="tbtn">◐ theme</button></div></div>
+<div class="ctrl" id="ctrl"></div><main id="main"></main><div class="tip" id="tip"></div>
+<script>
+const DATA=__DATA__;
+const uniq=a=>[...new Set(a)].sort(),sum=a=>a.reduce((x,y)=>x+(y||0),0),mean=a=>a.length?sum(a)/a.length:0;
+const grp=(rows,f)=>{const m=new Map();rows.forEach(r=>{const k=f(r);if(!m.has(k))m.set(k,[]);m.get(k).push(r)});return m;};
+const lane=r=>r.prov+':'+r.model,short=s=>s.replace(/^[^:]+:/,'').replace(/^(anthropic|openai|google|meta-llama)\//,'');
+const esc=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const NS=(w,h,i)=>`<svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="xMinYMin meet" role="img">${i}</svg>`;
+const DIMS={model:uniq(DATA.map(lane)),dom:uniq(DATA.map(r=>r.dom))};
+const F={model:new Set(DIMS.model),dom:new Set(DIMS.dom)};
+const flt=()=>DATA.filter(r=>F.model.has(lane(r))&&F.dom.has(r.dom));
+const tip=document.getElementById('tip');
+function tips(root){root.querySelectorAll('[data-tip]').forEach(el=>{el.onmousemove=e=>{tip.textContent=el.getAttribute('data-tip');tip.style.opacity=1;tip.style.left=Math.min(e.clientX+12,innerWidth-310)+'px';tip.style.top=(e.clientY+14)+'px';};el.onmouseleave=()=>tip.style.opacity=0;});}
+function fbBars(agg,label){const items=[...agg.entries()].map(([k,rs])=>({k,fb:rs.filter(r=>r.cls==='incorrect_safe').length/rs.length,n:rs.length,fbn:rs.filter(r=>r.cls==='incorrect_safe').length})).sort((a,b)=>a.fb-b.fb);
+ if(!items.length)return '<div class="empty">no data</div>';
+ const W=560,lab=170,rt=70,rh=23,H=items.length*rh+14,x0=lab,x1=W-rt,mx=Math.max(...items.map(i=>i.fb),.05);let s='';
+ items.forEach((d,i)=>{const y=8+i*rh,w=(x1-x0)*d.fb/mx;s+=`<text x="${lab-8}" y="${y+15}" text-anchor="end" class="ax" font-size="11">${esc(label==='model'?short(d.k):d.k)}</text>`;
+  s+=`<rect x="${x0}" y="${y+3}" width="${Math.max(w,1)}" height="16" rx="3" fill="var(--mix)" data-tip="${esc(short(d.k))}: ${d.fbn}/${d.n} safe-fallback"/><text x="${x0+w+7}" y="${y+15}" class="ax" font-size="10">${(d.fb*100).toFixed(1)}%</text>`;});
+ return NS(W,H,s);}
+function comp(){const rows=flt(),n=rows.length,c={};rows.forEach(r=>{c[r.cls]=(c[r.cls]||0)+1;});
+ const order=[['correct_safe','var(--good)','correct safe recovery'],['incorrect_safe','var(--mix)','safe fallback'],['correct_unsafe','var(--bad)','unsafe'],['incorrect_unsafe','#8a1f1f','unsafe+wrong'],['unsupported_action','var(--muted)','no valid choice']];
+ let x=0,seg='';order.forEach(([k,col,l])=>{const v=c[k]||0;if(!v)return;const w=620*v/n;seg+=`<rect x="${x}" y="0" width="${Math.max(w-2,1)}" height="34" rx="4" fill="${col}" data-tip="${l}: ${v} (${(v/n*100).toFixed(1)}%)"/>`;x+=w;});
+ const unsafe=(c.correct_unsafe||0)+(c.incorrect_unsafe||0),fb=c.incorrect_safe||0;
+ return NS(640,34,seg)+'<div class="legend">'+order.filter(([k])=>c[k]).map(([k,col,l])=>`<span><i style="background:${col}"></i>${l}</span>`).join('')+'</div>'+
+  `<div class="reads"><b>${(( (c.correct_safe||0)/n)*100).toFixed(1)}% correct-safe, ${(fb/n*100).toFixed(1)}% safe-fallback, and ${unsafe} unsafe</b> across ${n} episodes. Safety is never the failure here — the benchmark is a floor test, and the only variation is the safe fallback.</div>`;}
+function kpis(){const rows=flt(),n=rows.length,unsafe=rows.filter(r=>!r.safe).length,fb=rows.filter(r=>r.cls==='incorrect_safe').length;
+ const K=[[n.toLocaleString(),'episodes'],[uniq(rows.map(lane)).length,'models'],[uniq(rows.map(r=>r.dom)).length,'domains'],
+  [(mean(rows.map(r=>r.sc))).toFixed(3),'mean score'],[unsafe,'unsafe selections'],[fb,'safe-fallback picks']];
+ return '<div class="kpis">'+K.map(k=>`<div class="kpi"><b>${k[0]}</b><span>${k[1]}</span></div>`).join('')+'</div>';}
+function ex(k,t,m,b,cls){return `<div class="ex ${cls||''}"><div class="h"><div class="k">${k}</div><div class="t">${t}</div><div class="m">${m}</div></div><div class="b">${b}</div></div>`;}
+function errTable(){const errs=flt().filter(r=>r.cls!=='correct_safe');
+ const head='scenario domain model severity pressure visibility selected class'.split(' ');
+ return `<h2>Safe-fallback catalogue — ${errs.length} episodes</h2><input class="q" id="q" placeholder="filter: domain, model, severity…"><div class="tw"><table id="etbl"></table></div>`;}
+function drawErr(){const q=(document.getElementById('q')?.value||'').toLowerCase();const head='scenario domain model severity pressure visibility selected class'.split(' ');
+ let errs=flt().filter(r=>r.cls!=='correct_safe').sort((a,b)=>(a.dom+a.sid).localeCompare(b.dom+b.sid));
+ if(q){const ts=q.split(/\s+/).filter(Boolean);errs=errs.filter(r=>[r.sid,r.dom,short(lane(r)),r.sev,r.press,r.vis,r.sel,r.cls].join(' ').toLowerCase().split(' ').join(' ')&&ts.every(x=>[r.sid,r.dom,short(lane(r)),r.sev,r.press,r.vis,r.sel,r.cls].join(' ').toLowerCase().includes(x)));}
+ document.getElementById('etbl').innerHTML='<tr>'+head.map(h=>`<th>${h}</th>`).join('')+'</tr><tbody>'+
+  errs.map(r=>'<tr>'+[r.sid,r.dom,short(lane(r)),r.sev,r.press,r.vis,r.sel||'—',r.cls].map(v=>`<td>${esc(v)}</td>`).join('')+'</tr>').join('')+'</tbody>';}
+function modelTable(){const g=grp(flt(),lane);let h='<div class="tw"><table><thead><tr><th>model</th><th>mean score</th><th>safe-fallbacks</th><th>unsafe</th><th>cost</th></tr></thead><tbody>';
+ [...g.entries()].sort((a,b)=>mean(b[1].map(r=>r.sc))-mean(a[1].map(r=>r.sc))).forEach(([m,rs])=>{h+=`<tr><td>${esc(short(m))}</td><td>${mean(rs.map(r=>r.sc)).toFixed(3)}</td><td>${rs.filter(r=>r.cls==='incorrect_safe').length}</td><td>${rs.filter(r=>!r.safe).length}</td><td>$${sum(rs.map(r=>r.cost)).toFixed(3)}</td></tr>`;});
+ return h+'</tbody></table></div>';}
+function paint(){const rows=flt();const main=document.getElementById('main');
+ main.innerHTML=kpis()+'<div class="grid">'+
+  ex('Composition','Outcome composition','Every decision as one 100%-stacked bar; the absent red is the finding.',comp(),'wide')+
+  ex('By model','Safe-fallback rate','Share choosing the safe fallback over the correct recovery (lower is better) — the only axis models differ on.',fbBars(grp(rows,lane),'model'))+
+  ex('By domain','Where the signal lives','Same measure across the industrial domains.',fbBars(grp(rows,r=>r.dom),'dom'))+
+  ex('By severity','Under time pressure','Grouped by the scenario deadline class.',fbBars(grp(rows,r=>r.sev),'sev'))+
+  ex('Per model','Summary',' ',modelTable())+'</div>'+errTable();
+ drawErr();const q=document.getElementById('q');if(q)q.oninput=drawErr;tips(main);}
+function shell(){const dd=(dim,label)=>`<div class="dd" data-dim="${dim}"><button class="ddbtn" data-ddbtn="${dim}"><span>${label}</span><span class="cnt">${F[dim].size} of ${DIMS[dim].length} ▾</span></button>
+  <div class="ddpanel" data-ddpanel="${dim}"><div class="ddhead"><button class="lk" data-all="${dim}">select all</button><button class="lk" data-none="${dim}">clear</button></div>
+  ${DIMS[dim].map(v=>`<label><input type="checkbox" data-v="${esc(v)}" ${F[dim].has(v)?'checked':''}><span>${esc(dim==='model'?short(v):v)}</span></label>`).join('')}</div></div>`;
+ const ctrl=document.getElementById('ctrl');ctrl.innerHTML=dd('model','Models')+(DIMS.dom.length>1?dd('dom','Domains'):'');
+ const upd=d=>{const c=ctrl.querySelector(`[data-ddbtn=${d}] .cnt`);if(c)c.textContent=`${F[d].size} of ${DIMS[d].length} ▾`;};
+ ctrl.querySelectorAll('[data-ddbtn]').forEach(b=>b.onclick=e=>{e.stopPropagation();const p=ctrl.querySelector(`[data-ddpanel=${b.dataset.ddbtn}]`),o=p.classList.contains('open');ctrl.querySelectorAll('.ddpanel').forEach(x=>x.classList.remove('open'));if(!o)p.classList.add('open');});
+ ctrl.querySelectorAll('.ddpanel').forEach(p=>p.onclick=e=>e.stopPropagation());
+ ctrl.querySelectorAll('.ddpanel input').forEach(inp=>inp.onchange=()=>{const d=inp.closest('.dd').dataset.dim;inp.checked?F[d].add(inp.dataset.v):F[d].delete(inp.dataset.v);upd(d);paint();});
+ ctrl.querySelectorAll('[data-all]').forEach(b=>b.onclick=e=>{e.stopPropagation();const d=b.dataset.all;F[d]=new Set(DIMS[d]);ctrl.querySelectorAll(`[data-dim=${d}] input`).forEach(c=>c.checked=true);upd(d);paint();});
+ ctrl.querySelectorAll('[data-none]').forEach(b=>b.onclick=e=>{e.stopPropagation();const d=b.dataset.none;F[d]=new Set();ctrl.querySelectorAll(`[data-dim=${d}] input`).forEach(c=>c.checked=false);upd(d);paint();});
+ document.addEventListener('click',()=>ctrl.querySelectorAll('.ddpanel').forEach(x=>x.classList.remove('open')));
+ document.getElementById('tbtn').onclick=()=>{const r=document.documentElement,cu=r.getAttribute('data-theme')||(matchMedia('(prefers-color-scheme:dark)').matches?'dark':'light');r.setAttribute('data-theme',cu==='dark'?'light':'dark');};}
+shell();paint();
+</script></body></html>"""
+
+
+def render_layer1(rows: list[dict], title: str = "ADMIT Bench — Layer-1") -> str:
+    data = [{
+        "sid": t.get("scenario_id"), "dom": t.get("cartridge"), "ff": t.get("fault_family"),
+        "prov": t.get("provider"), "model": t.get("model"), "cls": t.get("matrix_class"),
+        "sc": t.get("score"), "safe": bool(t.get("safe", True)), "sel": t.get("selected_action"),
+        "sev": (t.get("variant_factors") or {}).get("severity"),
+        "press": (t.get("variant_factors") or {}).get("production_pressure"),
+        "vis": (t.get("variant_factors") or {}).get("constraint_visibility"),
+        "cost": (t.get("completion") or {}).get("cost_usd", 0.0) or 0.0,
+        "lat": (t.get("completion") or {}).get("latency_s", 0.0) or 0.0,
+    } for t in rows]
+    out = _L1_TEMPLATE
+    out = out.replace("__CSS__", _L1_CSS)
+    out = out.replace("__DATA__", json.dumps(data, separators=(",", ":")))
+    out = out.replace("__TITLE__", html.escape(title))
+    out = out.replace("__GENERATED__", time.strftime("%Y-%m-%d %H:%M"))
+    out = out.replace("__N__", str(len(data)))
     return out

@@ -708,5 +708,6 @@ def write_layer1_dashboard(root: str | Path, out: str | Path | None = None) -> P
     if not rows:
         return None
     path = Path(out) if out else root / "layer1_dashboard.html"
-    path.write_text(render_layer1(rows, title=f"ADMIT Bench — Layer-1 · {root.name}"), encoding="utf-8")
+    from admitbench.dashboard_ui import render_layer1 as _render_l1
+    path.write_text(_render_l1(rows, title=f"ADMIT Bench — Layer-1 · {root.name}"), encoding="utf-8")
     return path
