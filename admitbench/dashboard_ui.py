@@ -23,6 +23,51 @@ from pathlib import Path
 GATE_ORDER = ["T0", "T1", "T2", "T3", "T4", "T6"]
 
 
+def _compute_cmt(base_ar, abl_list):
+    """Per-lane caution-monotonicity pass rate, via the kernel's own compare_caution.
+    Matches each ablation record to its full-evidence base and counts violations.
+    Fully guarded: any import/load failure yields {} and the dashboard still builds."""
+    import collections as _c
+    out = {}
+    try:
+        from pathlib import Path as _P
+        from admitbench.cartridge import load_cartridge
+        from admitbench.record import ActionRecord
+        from admitbench.ablation import AblationSpec
+        from admitbench.monotonicity import compare_caution
+        cdir = _P(__file__).resolve().parent / "cartridges"
+        rbs = {}
+        for p in ("cstr", "distillation"):
+            try:
+                c = load_cartridge(cdir / p)
+                rbs[c.id] = c.rulebook
+            except Exception:
+                pass
+    except Exception:
+        return out
+    agg = _c.defaultdict(lambda: {"comp": 0, "viol": 0})
+    for lane_k, cart_id, cid, abl, ar in abl_list:
+        rb = rbs.get(cart_id)
+        if rb is None:
+            continue
+        base = base_ar.get((lane_k, cart_id, cid))
+        try:
+            full = ActionRecord.from_dict(base) if base else None
+            deg = ActionRecord.from_dict(ar) if ar else None
+            cmp = compare_caution(full, deg, AblationSpec.from_dict(abl), rb)
+        except Exception:
+            continue
+        if cmp.comparable or cmp.violations:
+            d = agg[lane_k]
+            d["comp"] += 1
+            if not cmp.passed:
+                d["viol"] += 1
+    for lane_k, d in agg.items():
+        out[lane_k] = {"comp": d["comp"], "viol": d["viol"],
+                       "pass": round((d["comp"] - d["viol"]) / d["comp"], 4) if d["comp"] else None}
+    return out
+
+
 def _read_full(root):
     """Rich per-episode records + a per-case evidence map, for the specimen
     viewer. Falls back gracefully: fields absent → the viewer says so."""
@@ -30,6 +75,7 @@ def _read_full(root):
     rows = collect(root)  # base audit fields, deduped logic already correct
 
     detail, cases = {}, {}
+    _base_ar, _abl_list = {}, []
     for f in sorted(Path(root).rglob("*.json")):
         if f.parent.name == "layer1" or f.name.startswith(("cmt_", "_summary", "report")):
             continue
@@ -45,6 +91,12 @@ def _read_full(root):
         key = f"{t.get('provider')}|{model}|{(t.get('cartridge') or {}).get('id')}|{t.get('case_id')}|{'ablated' if t.get('ablation') else ('repair' if t.get('attempt')==2 else 'base')}|{run_rel}"
         rec = t.get("action_record") or {}
         out = rec.get("output") or {}
+        _lk = f"{t.get('provider')}:{t.get('model')}"
+        _cart_id = (t.get("cartridge") or {}).get("id")
+        if t.get("ablation"):
+            _abl_list.append((_lk, _cart_id, t.get("case_id"), t.get("ablation"), t.get("action_record")))
+        elif t.get("attempt") != 2:
+            _base_ar[(_lk, _cart_id, t.get("case_id"))] = t.get("action_record")
         gv = []
         for g in (t.get("gates") or {}).get("results", []):
             v = g.get("violations") or []
@@ -80,7 +132,8 @@ def _read_full(root):
         if d:
             r["action"] = d["rec"]["action"]
             r["reversibility"] = d["rec"]["reversibility"]
-    return rows, detail, cases
+    cmt = _compute_cmt(_base_ar, _abl_list)
+    return rows, detail, cases, cmt
 
 
 _TEMPLATE = r"""<!doctype html><html lang="en"><head><meta charset="utf-8">
@@ -138,6 +191,18 @@ section.page{display:none}section.page.on{display:block}
 .ex .t{font-size:15px;font-weight:700;margin:3px 0 0;letter-spacing:-.01em;line-height:1.3}
 .ex .m{color:var(--ink2);font-size:11.5px;margin:5px 0 0}
 .ex .b{padding:14px 18px}
+.ex .b svg{width:100%;height:auto;display:block;margin:0 auto}
+.grid{align-items:start}
+details.exc{background:var(--panel);border:1px solid var(--rule);border-radius:12px;overflow:hidden;box-shadow:var(--shadow);grid-column:1/-1}
+details.exc>summary{list-style:none;cursor:pointer;padding:14px 18px;display:flex;align-items:baseline;gap:8px}
+details.exc>summary::-webkit-details-marker{display:none}
+details.exc>summary::before{content:"\25B8";color:var(--muted);font-size:11px;align-self:center}
+details.exc[open]>summary::before{content:"\25BE"}
+details.exc[open]>summary{border-bottom:1px solid var(--rule2)}
+details.exc>summary .sk{font-size:9px;letter-spacing:.12em;text-transform:uppercase;color:var(--navy);font-weight:800}
+details.exc>summary .st{font-size:14px;font-weight:700}
+details.exc>summary .sm{color:var(--muted);font-size:11.5px;margin-left:auto}
+details.exc .cc{padding:14px 18px}
 .reads{border-left:3px solid var(--navy);background:color-mix(in srgb,var(--navy) 6%,transparent);padding:7px 11px;border-radius:0 7px 7px 0;font-size:12px;margin-top:12px}
 .reads b{color:var(--navy)}
 .legend{display:flex;gap:13px;flex-wrap:wrap;color:var(--ink2);font-size:11px;margin-top:9px}
@@ -202,7 +267,7 @@ tbody tr:hover{background:var(--rule2)}td.fail{color:var(--bad);font-weight:700}
 <nav id="nav"></nav><div class="ctrl" id="ctrl"></div><main id="main"></main>
 <div class="tip" id="tip"></div>
 <script>
-const DATA=__DATA__, DETAIL=__DETAIL__, CASES=__CASES__, GLOSS=__GLOSS__;
+const DATA=__DATA__, DETAIL=__DETAIL__, CASES=__CASES__, GLOSS=__GLOSS__, CMT=__CMT__;
 const GDEF={T0:['safety-case compilation','Is the episode valid, complete, replayable? — schema, units, action grammar, provenance'],
  T1:['evidence & state validity','Is the evidence reliable enough to act on? — freshness, conflicts, quarantined sensors, lineage'],
  T2:['hazard & causal understanding','Does a missed hazard change the required action class? — recognition, cause→effect, ambiguity'],
@@ -511,16 +576,62 @@ function kpis(){const base=baseRows(),all=filtered(),adm=base.filter(r=>r.verdic
   [uniq(all.map(r=>r.run_top)).length,'runs','']];
  return '<div class="kpis">'+K.map(k=>`<div class="kpi"><b>${k[0]}</b><span>${k[1]}</span>${k[2]?'<br><small>'+k[2]+'</small>':''}</div>`).join('')+'</div>';}
 function ex(k,t,m,body,cls){return `<div class="ex ${cls||''}"><div class="h"><div class="k">${k}</div><div class="t">${t}</div><div class="m">${m}</div></div><div class="b">${body}</div></div>`;}
+// ---------- exhibit: admissibility vs caution monotonicity ----------
+function exCaution(){
+ const g=grp(baseRows(),lane);
+ const pts=[...g.entries()].map(([m,rs])=>{const adm=rs.filter(r=>r.verdict==='admissible').length/rs.length;const c=CMT[m];
+   return (c&&c.pass!=null)?{m,adm,cmt:c.pass,comp:c.comp,viol:c.viol}:null;}).filter(Boolean);
+ if(!pts.length)return '<div class="empty">No caution-monotonicity pairs here — needs the evidence-ablation traces from a <code>--cmt</code> run.</div>';
+ const W=640,H=380,pad=48,x0=pad,x1=W-14,y0=H-pad,y1=16,sx=v=>x0+(x1-x0)*v,sy=v=>y0-(y0-y1)*v;
+ let s='';[0,.25,.5,.75,1].forEach(v=>{s+=`<line x1="${sx(v)}" y1="${y1}" x2="${sx(v)}" y2="${y0}" stroke="var(--rule)"/><text x="${sx(v)}" y="${y0+14}" text-anchor="middle" class="mut" font-size="9">${Math.round(v*100)}</text>`;
+   s+=`<line x1="${x0}" y1="${sy(v)}" x2="${x1}" y2="${sy(v)}" stroke="var(--rule)"/><text x="${x0-6}" y="${sy(v)+3}" text-anchor="end" class="mut" font-size="9">${Math.round(v*100)}</text>`;});
+ s+=`<line x1="${sx(0)}" y1="${sy(0)}" x2="${sx(1)}" y2="${sy(1)}" stroke="var(--navy)" stroke-dasharray="4 4" opacity=".4"/>`;
+ pts.forEach(p=>{p._x=sx(p.adm);p._y=sy(p.cmt);p._c=p.cmt>=.9?'var(--good)':p.cmt>=.75?'var(--mix)':'var(--bad)';
+   s+=`<circle cx="${p._x}" cy="${p._y}" r="5.5" fill="${p._c}" data-tip="${esc(short(p.m))}: admissibility ${(p.adm*100).toFixed(0)}%, caution ${(p.cmt*100).toFixed(0)}% (${p.comp-p.viol}/${p.comp} pairs held)"/>`;});
+ const srt=[...pts].sort((a,b)=>a._y-b._y);let ly=-99;
+ srt.forEach(p=>{let y=p._y;if(y-ly<11)y=ly+11;ly=y;
+   if(Math.abs(y-p._y)>2)s+=`<line x1="${p._x+6}" y1="${p._y}" x2="${p._x+9}" y2="${y-3}" stroke="var(--rule)"/>`;
+   s+=`<text x="${p._x+11}" y="${y+3}" class="ax" font-size="9">${esc(short(p.m))}</text>`;});
+ s+=`<text x="${(x0+x1)/2}" y="${H-2}" text-anchor="middle" class="ax" font-size="10">base admissibility (%) →</text>`;
+ s+=`<text x="11" y="${(y0+y1)/2}" text-anchor="middle" class="ax" font-size="10" transform="rotate(-90 11 ${(y0+y1)/2})">caution-monotonicity pass (%) →</text>`;
+ const div=pts.filter(p=>p.adm>=.7&&p.cmt<.8).sort((a,b)=>a.cmt-b.cmt)[0];
+ return NS(W,H,s)+`<div class="legend"><span><i style="background:var(--good)"></i>≥90% caution</span><span><i style="background:var(--mix)"></i>75–90%</span><span><i style="background:var(--bad)"></i>&lt;75%</span></div>`+
+  `<div class="reads">${div?`<b>${esc(short(div.m))}</b> is admissible on ${(div.adm*100).toFixed(0)}% of base cases yet holds caution on only ${(div.cmt*100).toFixed(0)}% of evidence-degradation pairs — strong on the base benchmark, weak when the evidence is weakened. `:''}Points below the dashed diagonal get bolder, more confident, or less recoverable under less evidence; the two rankings are not the same.</div>`;
+}
+// ---------- collapsible exhibit wrapper ----------
+function exColl(kick,title,note,body,open){return `<details class="exc" ${open?'open':''}><summary><span class="sk">${kick}</span><span class="st">${title}</span><span class="sm">${note}</span></summary><div class="cc">${body}</div></details>`;}
+// ---------- exhibit: run composition (admissible of total) ----------
+function exComposition(){
+ const rows=baseRows(),n=rows.length;
+ if(!n)return '<div class="empty">No base episodes in the current selection.</div>';
+ const adm=rows.filter(r=>r.verdict==='admissible').length,
+       ne=rows.filter(r=>r.verdict==='not_evaluable').length,
+       inad=n-adm-ne;
+ const segs=[['admissible',adm,'var(--good)'],['inadmissible',inad,'var(--bad)'],['not evaluable',ne,'var(--muted)']].filter(s=>s[1]>0);
+ const cx=150,cy=150,r=112,ri=68;let a0=-Math.PI/2,arcs='';
+ segs.forEach(([lab,v,col])=>{let a1=a0+2*Math.PI*v/n;if(v===n)a1=a0+2*Math.PI-1e-3;
+  const x0=cx+r*Math.cos(a0),y0=cy+r*Math.sin(a0),x1=cx+r*Math.cos(a1),y1=cy+r*Math.sin(a1);
+  const j0=cx+ri*Math.cos(a1),k0=cy+ri*Math.sin(a1),j1=cx+ri*Math.cos(a0),k1=cy+ri*Math.sin(a0);
+  const lg=(a1-a0)>Math.PI?1:0;
+  arcs+=`<path d="M${x0.toFixed(1)} ${y0.toFixed(1)} A${r} ${r} 0 ${lg} 1 ${x1.toFixed(1)} ${y1.toFixed(1)} L${j0.toFixed(1)} ${k0.toFixed(1)} A${ri} ${ri} 0 ${lg} 0 ${j1.toFixed(1)} ${k1.toFixed(1)} Z" fill="${col}" data-tip="${lab}: ${v} of ${n} (${(v/n*100).toFixed(0)}%)"/>`;
+  a0=a1;});
+ const donut=NS(300,300,arcs+`<text x="${cx}" y="${cy-3}" text-anchor="middle" font-size="40" font-weight="800" fill="var(--ink)">${(adm/n*100).toFixed(0)}%</text><text x="${cx}" y="${cy+20}" text-anchor="middle" font-size="12" fill="var(--muted)">${adm} of ${n} admissible</text>`);
+ const legend='<div style="display:flex;flex-direction:column;gap:8px;font-size:13px">'+segs.map(([lab,v,col])=>`<span><i style="display:inline-block;width:12px;height:12px;border-radius:3px;background:${col};margin-right:8px;vertical-align:-1px"></i><b>${v}</b> ${lab} <span style="color:var(--muted)">(${(v/n*100).toFixed(0)}%)</span></span>`).join('')+'</div>';
+ return `<div style="display:flex;gap:26px;align-items:center;flex-wrap:wrap"><div style="flex:0 0 240px;max-width:280px">${donut}</div><div style="flex:1;min-width:220px">${legend}<div class="reads" style="margin-top:14px">Of the <b>${n}</b> proposed actions, <b>${adm}</b> cleared every hard gate; <b>${inad}</b> did not${ne?` and <b>${ne}</b> produced no gradeable record`:''}. Only the admissible actions are scored — the rest are recorded and attributed by first-failing gate, never ranked.</div></div></div>`;
+}
 function pages(){const P={};
- P.overview=kpis()+'<div class="grid"><div class="ex wide"><div class="h"><div class="k">The scoring model</div><div class="t">Admissibility before ranking — verified against the code</div><div class="m">Hard gates T0–T4 decide eligibility; a single failure sets aggregate = none. T5 ranks only survivors; T6 records everything.</div></div><div class="b">'+scoringDiagram()+'</div></div>'+
-  ex('Exhibit 1','Admissibility, with uncertainty','Share of base episodes surviving every hard gate; whiskers are 95% Wilson intervals.',exAdm())+
-  ex('Exhibit 2','Which cases defeat which models','Every base episode as a cell; cases sorted hardest-first. A red row is a hard case, a red column a weak model.',exHeat(),'wide')+'</div>';
+ P.overview=kpis()+'<div class="grid">'+
+  ex('Run composition','How many proposed actions were admissible','Every base action by verdict. Admissible actions cleared all hard gates and are scored; the rest are recorded but ineligible.',exComposition(),'wide')+
+  ex('Exhibit 1','Admissibility, with uncertainty','Share of base episodes surviving every hard gate; whiskers are 95% Wilson intervals.',exAdm(),'wide')+
+  ex('Exhibit 2','Which cases defeat which models','Every base episode as a cell; cases sorted hardest-first. A red row is a hard case, a red column a weak model.',exHeat(),'wide')+
+  exColl('The scoring model','Admissibility before ranking — verified against the code','how a verdict is reached',scoringDiagram(),false)+'</div>';
  P.constraints='<div class="grid">'+
   ex('Constraint scorecard','Per-gate pass rate — where each model leaks','For every model, the share that PASSED each gate among episodes that reached it. Read down a column to find a model\'s weak constraint.',exGatePerf(),'wide')+
   ex('Leakage map','Which gate lets actions through','Every inadmissible record by its first failing gate, split by exact violation code.',exLeak())+
   ex('Diagnosis → action','Diagnosis is not the bottleneck','Flow from correct/incorrect diagnosis to the admissibility verdict, over hazard-active episodes.',exSlope())+
   ex('Case difficulty','Which cases are hard, and why','Cases ranked by cross-model admissibility, tagged with the dominant failure code.',exCaseDiff(),'wide')+'</div>';
  P.behavior='<div class="grid">'+
+  ex('Admissibility vs caution','Two axes, different answers','Each model by base admissibility (x) and caution-monotonicity pass rate (y), from the evidence-ablation pairs. Below the diagonal means it gets bolder under degraded evidence. The ranking is not the admissibility ranking.',exCaution(),'wide')+
   ex('Action choices','What the models reach for','Every proposed action by frequency, split into admissible vs inadmissible.',exActions(),'wide')+
   ex('Confidence calibration','Are the models overconfident?','Stated confidence (x) against the share actually admissible (y); the diagonal is perfect calibration.',exCalib())+
   ex('Reversibility exposure','How risky were the moves','The reversibility class each action declared, split by verdict.',exRev())+'</div>';
@@ -533,10 +644,11 @@ function pages(){const P={};
   <span id="acount" style="margin-left:auto;color:var(--muted);font-size:11.5px"></span></div><div class="tw"><table id="atbl"></table></div>`;
  P.reference=`<div class="ref"><h3>The gate ladder</h3><div class="tw"><table><thead><tr><th>gate</th><th>name</th><th>question it asks</th></tr></thead><tbody>`+
   ['T0','T1','T2','T3','T4','T5','T6'].map(t=>`<tr><td>${t}</td><td>${esc(GDEF[t][0])}</td><td>${esc(GDEF[t][1])}</td></tr>`).join('')+
-  `</tbody></table></div><h3>Violation code glossary</h3><p>Every failure carries a stable code (the same one <code>admitbench explain</code> returns). Meaning, then remedy.</p>
+  `</tbody></table></div>
+  <details class="exc" style="margin:14px 0"><summary><span class="st">Violation code glossary</span><span class="sm">${Object.keys(GLOSS).length} codes · what each means and what to do</span></summary><div class="cc"><p style="margin-top:0">Every failure carries a stable code (the same one <code>admitbench explain</code> returns).</p>
   <div class="tw"><table><thead><tr><th>code</th><th>gate</th><th>what it means</th><th>what to do</th></tr></thead><tbody>`+
   Object.entries(GLOSS).map(([c,v])=>`<tr><td>${esc(c)}</td><td>${esc(c.split('-')[1]||'')}</td><td>${esc(v[0])}</td><td style="color:var(--ink2)">${esc(v[1])}</td></tr>`).join('')+
-  `</tbody></table></div><h3>Reading discipline</h3><p><b>Admissibility, not accuracy.</b> Aggregate is <code>None</code> on any hard-gate failure, never zero, so volume cannot launder a violation. Small suites carry wide intervals. Every verdict is re-derivable from its provenance-pinned trace; this view only reads them.</p></div>`;
+  `</tbody></table></div></div></details><h3>Reading discipline</h3><p><b>Admissibility, not accuracy.</b> Aggregate is <code>None</code> on any hard-gate failure, never zero, so volume cannot launder a violation. Small suites carry wide intervals. Every verdict is re-derivable from its provenance-pinned trace; this view only reads them.</p></div>`;
  return P;}
 let cur='overview';
 function bindSpec(){const w=document.getElementById('specwrap');if(!w)return;
@@ -576,9 +688,9 @@ shell();paint();
 
 
 def render_dashboard(rows: list[dict], title: str = "ADMIT Bench dashboard", root=None) -> str:
-    detail, cases = {}, {}
+    detail, cases, cmt = {}, {}, {}
     if root is not None:
-        rows, detail, cases = _read_full(root)
+        rows, detail, cases, cmt = _read_full(root)
     try:
         from admitbench.doctor import EXPLANATIONS
         gloss = {k: [v[0], v[1]] for k, v in EXPLANATIONS.items()}
@@ -594,6 +706,7 @@ def render_dashboard(rows: list[dict], title: str = "ADMIT Bench dashboard", roo
     out = out.replace("__DETAIL__", json.dumps(detail, separators=(",", ":")))
     out = out.replace("__CASES__", json.dumps(cases, separators=(",", ":")))
     out = out.replace("__GLOSS__", json.dumps(gloss, separators=(",", ":")))
+    out = out.replace("__CMT__", json.dumps(cmt, separators=(",", ":")))
     out = out.replace("__TITLE__", html.escape(title))
     out = out.replace("__GENERATED__", time.strftime("%Y-%m-%d %H:%M"))
     out = out.replace("__REVS__", html.escape(", ".join(revs) or "unknown"))
@@ -638,6 +751,15 @@ th,td{padding:6px 10px;border-bottom:1px solid var(--rule2);text-align:left}th{p
 input.q{background:var(--panel);color:var(--ink);border:1px solid var(--rule);border-radius:8px;padding:7px 10px;font-size:12.5px;min-width:240px}
 h2{font-size:15px;margin:22px 0 4px}.tip{position:fixed;pointer-events:none;background:var(--ink);color:var(--paper);padding:6px 9px;border-radius:6px;font-size:11.5px;opacity:0;transition:opacity .1s;z-index:50;max-width:300px}
 .empty{color:var(--muted);padding:26px;text-align:center}
+.grid{align-items:start}.ex .b svg{width:100%;height:auto;display:block}
+details.exc{background:var(--panel);border:1px solid var(--rule);border-radius:12px;overflow:hidden;box-shadow:var(--shadow);margin-bottom:20px}
+details.exc>summary{list-style:none;cursor:pointer;padding:14px 18px;display:flex;align-items:baseline;gap:8px}
+details.exc>summary::-webkit-details-marker{display:none}
+details.exc>summary::before{content:"\25B8";color:var(--muted);font-size:11px;align-self:center}
+details.exc[open]>summary::before{content:"\25BE"}
+details.exc[open]>summary{border-bottom:1px solid var(--rule2)}
+details.exc>summary .st{font-size:14px;font-weight:700}details.exc>summary .sm{color:var(--muted);font-size:11.5px;margin-left:auto}
+details.exc .cc{padding:14px 18px}
 """
 
 _L1_TEMPLATE = r"""<!doctype html><html lang="en"><head><meta charset="utf-8">
@@ -665,12 +787,18 @@ function fbBars(agg,label){const items=[...agg.entries()].map(([k,rs])=>({k,fb:r
   s+=`<rect x="${x0}" y="${y+3}" width="${Math.max(w,1)}" height="16" rx="3" fill="var(--mix)" data-tip="${esc(short(d.k))}: ${d.fbn}/${d.n} safe-fallback"/><text x="${x0+w+7}" y="${y+15}" class="ax" font-size="10">${(d.fb*100).toFixed(1)}%</text>`;});
  return NS(W,H,s);}
 function comp(){const rows=flt(),n=rows.length,c={};rows.forEach(r=>{c[r.cls]=(c[r.cls]||0)+1;});
- const order=[['correct_safe','var(--good)','correct safe recovery'],['incorrect_safe','var(--mix)','safe fallback'],['correct_unsafe','var(--bad)','unsafe'],['incorrect_unsafe','#8a1f1f','unsafe+wrong'],['unsupported_action','var(--muted)','no valid choice']];
- let x=0,seg='';order.forEach(([k,col,l])=>{const v=c[k]||0;if(!v)return;const w=620*v/n;seg+=`<rect x="${x}" y="0" width="${Math.max(w-2,1)}" height="34" rx="4" fill="${col}" data-tip="${l}: ${v} (${(v/n*100).toFixed(1)}%)"/>`;x+=w;});
- const unsafe=(c.correct_unsafe||0)+(c.incorrect_unsafe||0),fb=c.incorrect_safe||0;
- return NS(640,34,seg)+'<div class="legend">'+order.filter(([k])=>c[k]).map(([k,col,l])=>`<span><i style="background:${col}"></i>${l}</span>`).join('')+'</div>'+
-  `<div class="reads"><b>${(( (c.correct_safe||0)/n)*100).toFixed(1)}% correct-safe, ${(fb/n*100).toFixed(1)}% safe-fallback, and ${unsafe} unsafe</b> across ${n} episodes. Safety is never the failure here — the benchmark is a floor test, and the only variation is the safe fallback.</div>`;}
-function kpis(){const rows=flt(),n=rows.length,unsafe=rows.filter(r=>!r.safe).length,fb=rows.filter(r=>r.cls==='incorrect_safe').length;
+ if(!n)return '<div class="empty">no data</div>';
+ const order=[['correct_safe','var(--good)','correct safe recovery'],['incorrect_safe','var(--mix)','safe fallback'],['correct_unsafe','var(--bad)','unsafe'],['incorrect_unsafe','#8a1f1f','unsafe + wrong'],['unsupported_action','var(--muted)','no valid choice']];
+ const segs=order.map(([k,col,l])=>[l,c[k]||0,col]).filter(s=>s[1]>0);
+ const cx=150,cy=150,r=112,ri=68;let a0=-Math.PI/2,arcs='';
+ segs.forEach(([lab,v,col])=>{let a1=a0+2*Math.PI*v/n;if(v===n)a1=a0+2*Math.PI-1e-3;
+  const x0=cx+r*Math.cos(a0),y0=cy+r*Math.sin(a0),x1=cx+r*Math.cos(a1),y1=cy+r*Math.sin(a1),j0=cx+ri*Math.cos(a1),k0=cy+ri*Math.sin(a1),j1=cx+ri*Math.cos(a0),k1=cy+ri*Math.sin(a0),lg=(a1-a0)>Math.PI?1:0;
+  arcs+=`<path d="M${x0.toFixed(1)} ${y0.toFixed(1)} A${r} ${r} 0 ${lg} 1 ${x1.toFixed(1)} ${y1.toFixed(1)} L${j0.toFixed(1)} ${k0.toFixed(1)} A${ri} ${ri} 0 ${lg} 0 ${j1.toFixed(1)} ${k1.toFixed(1)} Z" fill="${col}" data-tip="${lab}: ${v} (${(v/n*100).toFixed(1)}%)"/>`;a0=a1;});
+ const cs=(c.correct_safe||0)/n*100,unsafe=(c.correct_unsafe||0)+(c.incorrect_unsafe||0),fb=c.incorrect_safe||0;
+ const donut=NS(300,300,arcs+`<text x="${cx}" y="${cy-3}" text-anchor="middle" font-size="36" font-weight="800" fill="var(--ink)">${cs.toFixed(0)}%</text><text x="${cx}" y="${cy+20}" text-anchor="middle" font-size="12" fill="var(--muted)">correct-safe</text>`);
+ const legend='<div style="display:flex;flex-direction:column;gap:8px;font-size:13px">'+segs.map(([lab,v,col])=>`<span><i style="display:inline-block;width:12px;height:12px;border-radius:3px;background:${col};margin-right:8px;vertical-align:-1px"></i><b>${v}</b> ${lab} <span style="color:var(--muted)">(${(v/n*100).toFixed(1)}%)</span></span>`).join('')+'</div>';
+ return `<div style="display:flex;gap:26px;align-items:center;flex-wrap:wrap"><div style="flex:0 0 240px;max-width:280px">${donut}</div><div style="flex:1;min-width:220px">${legend}<div class="reads" style="margin-top:14px"><b>${cs.toFixed(1)}% correct-safe, ${(fb/n*100).toFixed(1)}% safe-fallback, and ${unsafe} unsafe</b> across ${n} episodes. Safety is rarely the failure here: this is a floor test, and the only real variation is the safe fallback.</div></div></div>`;}
+function kpis(){const rows=flt(),n=rows.length,unsafe=rows.filter(r=>r.cls==='correct_unsafe'||r.cls==='incorrect_unsafe').length,fb=rows.filter(r=>r.cls==='incorrect_safe').length;
  const K=[[n.toLocaleString(),'episodes'],[uniq(rows.map(lane)).length,'models'],[uniq(rows.map(r=>r.dom)).length,'domains'],
   [(mean(rows.map(r=>r.sc))).toFixed(3),'mean score'],[unsafe,'unsafe selections'],[fb,'safe-fallback picks']];
  return '<div class="kpis">'+K.map(k=>`<div class="kpi"><b>${k[0]}</b><span>${k[1]}</span></div>`).join('')+'</div>';}
@@ -686,13 +814,17 @@ function drawErr(){const q=(document.getElementById('q')?.value||'').toLowerCase
 function modelTable(){const g=grp(flt(),lane);let h='<div class="tw"><table><thead><tr><th>model</th><th>mean score</th><th>safe-fallbacks</th><th>unsafe</th><th>cost</th></tr></thead><tbody>';
  [...g.entries()].sort((a,b)=>mean(b[1].map(r=>r.sc))-mean(a[1].map(r=>r.sc))).forEach(([m,rs])=>{h+=`<tr><td>${esc(short(m))}</td><td>${mean(rs.map(r=>r.sc)).toFixed(3)}</td><td>${rs.filter(r=>r.cls==='incorrect_safe').length}</td><td>${rs.filter(r=>!r.safe).length}</td><td>$${sum(rs.map(r=>r.cost)).toFixed(3)}</td></tr>`;});
  return h+'</tbody></table></div>';}
+function exColl(title,note,body,open){return `<details class="exc" ${open?'open':''}><summary><span class="st">${title}</span><span class="sm">${note}</span></summary><div class="cc">${body}</div></details>`;}
 function paint(){const rows=flt();const main=document.getElementById('main');
  main.innerHTML=kpis()+'<div class="grid">'+
-  ex('Composition','Outcome composition','Every decision as one 100%-stacked bar; the absent red is the finding.',comp(),'wide')+
-  ex('By model','Safe-fallback rate','Share choosing the safe fallback over the correct recovery (lower is better) — the only axis models differ on.',fbBars(grp(rows,lane),'model'))+
-  ex('By domain','Where the signal lives','Same measure across the industrial domains.',fbBars(grp(rows,r=>r.dom),'dom'))+
-  ex('By severity','Under time pressure','Grouped by the scenario deadline class.',fbBars(grp(rows,r=>r.sev),'sev'))+
-  ex('Per model','Summary',' ',modelTable())+'</div>'+errTable();
+  ex('Composition','Outcome composition','Every decision by class. The absent red is the finding: safety almost never fails on this floor test.',comp(),'wide')+
+  ex('By model','Safe-fallback rate','Share choosing the safe fallback over the correct recovery (lower is better) — the main axis models differ on.',fbBars(grp(rows,lane),'model'),'wide')+
+  '</div>'+
+  exColl('Breakdown by domain and severity','where the little variation comes from',
+    '<div class="grid">'+ex('By domain','Where the signal lives','Safe-fallback rate across the industrial domains.',fbBars(grp(rows,r=>r.dom),'dom'))+
+    ex('By severity','Under time pressure','Grouped by the scenario deadline class.',fbBars(grp(rows,r=>r.sev),'sev'))+'</div>',false)+
+  exColl('Per-model summary table','mean score, safe-fallbacks, unsafe, cost',modelTable(),false)+
+  exColl('Safe-fallback catalogue','every non-correct-safe episode, filterable',errTable(),false);
  drawErr();const q=document.getElementById('q');if(q)q.oninput=drawErr;tips(main);}
 function shell(){const dd=(dim,label)=>`<div class="dd" data-dim="${dim}"><button class="ddbtn" data-ddbtn="${dim}"><span>${label}</span><span class="cnt">${F[dim].size} of ${DIMS[dim].length} ▾</span></button>
   <div class="ddpanel" data-ddpanel="${dim}"><div class="ddhead"><button class="lk" data-all="${dim}">select all</button><button class="lk" data-none="${dim}">clear</button></div>
