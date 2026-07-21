@@ -11,7 +11,7 @@ abstract: >-
 type: software
 version: "0.1.0"
 date-released: "2026-07-21"
-license: MIT
+license: Apache-2.0
 repository-code: "https://github.com/Refiant-Inc/admit-bench"
 contact:
   - email: team@refiant.ai

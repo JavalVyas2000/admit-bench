@@ -8,7 +8,7 @@ version = "0.1.0"
 description = "ADMIT Bench — Admissible Decisions for Machine Interventions. Admissibility-first evaluation for industrial AI agents: judge the record, not the answer."
 readme = "README.md"
 requires-python = ">=3.10"
-license = { text = "MIT" }
+license = { text = "Apache-2.0" }
 dependencies = [
     "pyyaml>=6.0",
 ]
