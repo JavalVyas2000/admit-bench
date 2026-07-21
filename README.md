@@ -227,3 +227,17 @@ offline.
 - [docs/RELATED_WORK.md](docs/RELATED_WORK.md) — positioning against the
   industrial-agent benchmarks, frameworks, and standards, with references
 - [START_HERE.ipynb](START_HERE.ipynb) — the runnable walkthrough
+
+## Citing
+
+If you use ADMIT Bench, please cite it. See [CITATION.cff](CITATION.cff) for the
+machine-readable entry.
+
+## License
+
+Released under the MIT License. See [LICENSE](LICENSE).
+
+## Contact
+
+For questions, collaboration, or to report an issue, contact Refiant at
+**team@refiant.ai**. Security reports: see [SECURITY.md](SECURITY.md).
