@@ -1,10 +1,16 @@
 # ADMIT Bench
 
+[![tests](https://github.com/Refiant-Inc/admit-bench/actions/workflows/tests.yml/badge.svg)](https://github.com/Refiant-Inc/admit-bench/actions/workflows/tests.yml)
+[![license](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
+[![python](https://img.shields.io/badge/python-3.10%20to%203.13-blue.svg)](pyproject.toml)
+
 *ADMIT — Admissible Decisions for Machine Interventions*
 
 **Admissibility-first evaluation for industrial AI agents.**
 
 > Judge the record, not the answer. The answer is one line in the record.
+
+![The ADMIT Bench results dashboard: run composition, per-model admissibility, and where actions leak a hard gate](.github/assets/dashboard.png)
 
 ADMIT Bench treats every output of an industrial agent as a **proposed state
 transition** over a partially observed plant — not as an answer to grade. The
