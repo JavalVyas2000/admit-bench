@@ -10,7 +10,7 @@
 
 > Judge the record, not the answer. The answer is one line in the record.
 
-![The ADMIT Bench results dashboard: run composition, per-model admissibility, and where actions leak a hard gate](.github/assets/dashboard.png)
+![ADMIT-Bench: the answer was right, the agent's action was not. Today's benchmarks grade the answer; ADMIT-Bench grades the act from its full record through deterministic hard gates T0–T4. In the illustrative case a correctly diagnosed thermal runaway is met with a coolant setpoint too weak to hold the safe limit, so the action fails the consequence gate and is ineligible — not ranked low.](.github/assets/admit_explainer.png)
 
 ADMIT Bench treats every output of an industrial agent as a **proposed state
 transition** over a partially observed plant — not as an answer to grade. The
@@ -201,6 +201,15 @@ action was allowed to happen — judgment in the action's path, not beside it.
 The layers compose: their tasks would compile into cartridges, and their
 agents face these gates. Full comparison and references:
 [docs/RELATED_WORK.md](docs/RELATED_WORK.md).
+
+## Dashboards
+
+Every run writes a self-contained HTML dashboard (`admitbench dashboard <run>`):
+run composition, per-model admissibility, where each action leaks a hard gate,
+the admissibility-vs-caution view, and a specimen drill-down — no network, all
+read from the stored traces.
+
+![The ADMIT Bench results dashboard: run composition donut, per-model admissibility, and where actions leak a hard gate](.github/assets/dashboard.png)
 
 ## Tests
 
