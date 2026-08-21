@@ -8,3 +8,4 @@ build/
 dist/
 .DS_Store
 admitbench.config.json
+data/ifac_demo/
